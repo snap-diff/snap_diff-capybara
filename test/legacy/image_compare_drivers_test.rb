@@ -77,7 +77,6 @@ class ImageCompareDriverSelectionTest < ActiveSupport::TestCase
   end
 
   test "#initialize with :auto driver raises error when no drivers available" do
-
     SnapDiff::Drivers.stub_const(:AVAILABLE_DRIVERS, []) do
       assert_raise(RuntimeError) do
         comparison = make_comparison(:b, driver: :auto)

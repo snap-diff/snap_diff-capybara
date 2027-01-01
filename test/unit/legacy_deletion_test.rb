@@ -320,9 +320,38 @@ class LegacyDeletionTest < ActiveSupport::TestCase
       "CI" => nil,
       "COVERAGE" => nil
     }
-    Timeout.timeout(300) do
-      Open3.capture2e(env, RbConfig.ruby, "-e", script, chdir: tree)
+    stdin, output, wait_thr = Open3.popen2e(
+      env, RbConfig.ruby, "-e", script, chdir: tree, pgroup: true
+    )
+    stdin.close
+    reader = Thread.new do
+      output.read
+    rescue IOError
+      ""
     end
+    reader.report_on_exception = false
+
+    begin
+      Timeout.timeout(300) do
+        captured = reader.value
+        [captured, wait_thr.value]
+      end
+    rescue Timeout::Error
+      kill_process_group(wait_thr.pid)
+      wait_thr.join(10)
+      raise
+    ensure
+      output.close unless output.closed?
+    end
+  end
+
+  def kill_process_group(pid)
+    Process.kill("TERM", -pid)
+    wait_thr = Process.detach(pid)
+    wait_thr.join(2)
+    Process.kill("KILL", -pid)
+  rescue Errno::ESRCH, Errno::EPERM
+    nil
   end
 
   def apply_edits(lib_dir)
