@@ -36,11 +36,18 @@ class BrowserScreenshotTest < SystemTestCase
     if ENV["RECORD_SCREENSHOTS"]
       skip "we record screenshots only in"
     end
+    # The fixture baseline is shared by the whole class; restore the committed
+    # copy before provoking a difference so earlier tests that archived a
+    # capture cannot make this comparison depend on test order.
+    baseline = SnapDiff::SnapManager.path_for("index").path
+    SnapDiff::Vcs.checkout_vcs(SnapDiff.config.root, baseline, baseline)
+
     visit "/"
 
     fill_in "First Field:", with: "Some changes in the field"
 
     assert_matches_screenshot("index", tolerance: nil)
+
     assert_screenshot_error_for("index")
   end
 

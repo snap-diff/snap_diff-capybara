@@ -266,9 +266,23 @@ class LegacyDeletionTest < ActiveSupport::TestCase
       end
 
       apply_edits(File.join(tree, "lib"))
+      restore_committed_screenshot_baselines(tree)
       init_git(tree)
 
       yield tree
+    end
+  end
+
+  def restore_committed_screenshot_baselines(tree)
+    prefix = "test/fixtures/app/doc/screenshots"
+    listed, = Open3.capture2("git", "-C", PROJECT_ROOT.to_s, "ls-files", prefix)
+    listed.each_line(chomp: true) do |relative|
+      next if relative.empty?
+
+      content, = Open3.capture2("git", "-C", PROJECT_ROOT.to_s, "show", "HEAD:#{relative}", binmode: true)
+      target = File.join(tree, relative)
+      FileUtils.mkdir_p(File.dirname(target))
+      File.binwrite(target, content)
     end
   end
 
