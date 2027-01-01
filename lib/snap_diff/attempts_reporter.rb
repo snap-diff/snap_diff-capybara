@@ -35,13 +35,13 @@ module SnapDiff
       # reader wants oldest-first regardless of what the glob hands back.
       attempts_screenshot_paths = @snapshot.find_attempts_paths.sort
 
-      areas, dimensions, dimension_changes = annotate_attempts(attempts_screenshot_paths)
+      areas, dimensions, notes = annotate_attempts(attempts_screenshot_paths)
 
       [
         "Could not get stable screenshot for '#{@snapshot.full_name}' within #{@wait}s " \
           "(#{attempts_screenshot_paths.size} attempts).",
         *diagnosis_lines(areas, dimensions),
-        *dimension_change_lines(dimension_changes),
+        *notes,
         *attempts_screenshot_paths
       ].join("\n")
     end
@@ -55,34 +55,43 @@ module SnapDiff
     # Annotates each attempt with its diff against the next one -- and keeps
     # the regions, which is the whole point of #271.
     #
-    # @return [Array(Array<Area>, Array(Integer, Integer), Array)] the
-    #   clustered changed areas, the [width, height] of the attempts, and
-    #   the pairs whose dimensions changed.
+    # @return [Array(Array<Area>, Array(Integer, Integer), Array<String>)] the
+    #   clustered changed areas, the [width, height] of the measured pairs,
+    #   and the notes pairs that could not be measured add to the report.
     def annotate_attempts(attempts_screenshot_paths)
       regions = []
       dimensions = nil
-      dimension_changes = []
+      notes = []
       previous_file = nil
 
       attempts_screenshot_paths.reverse_each do |file_name|
-        if previous_file && File.exist?(previous_file)
-          attempts_comparison = build_comparison_for(file_name, previous_file)
+        if previous_file
+          if File.exist?(previous_file)
+            attempts_comparison = build_comparison_for(file_name, previous_file)
 
-          if attempts_comparison.different?
-            if attempts_comparison.dimensions_changed?
-              dimension_changes << [attempts_comparison.reporter.dimension_change, previous_file, file_name]
+            if attempts_comparison.different?
+              if attempts_comparison.dimensions_changed?
+                notes << dimension_change_line(attempts_comparison, previous_file, file_name)
+              elsif attempts_comparison.difference.failed_by
+                notes << failed_comparison_line(attempts_comparison, previous_file, file_name)
+              else
+                move_annotated_base_image(attempts_comparison, previous_file)
+                region = attempts_comparison.difference.region
+                regions << region if region
+                # Only a pair that was actually measured can name the canvas
+                # its region was found on: a dimension change would report
+                # every other pair's share of the wrong image.
+                dimensions ||= dimensions_of(attempts_comparison)
+              end
             else
-              move_annotated_base_image(attempts_comparison, previous_file)
-              region = attempts_comparison.difference.region
-              regions << region if region
+              warn "[snap_diff] Some attempts was stable, but mistakenly marked as not: " \
+                     "#{previous_file} and #{file_name} are equal"
             end
-            dimensions ||= dimensions_of(attempts_comparison)
-          else
-            warn "[snap_diff] Some attempts was stable, but mistakenly marked as not: " \
-                   "#{previous_file} and #{file_name} are equal"
-          end
 
-          FileUtils.rm(attempts_comparison.reporter.annotated_image_path, force: true)
+            FileUtils.rm(attempts_comparison.reporter.annotated_image_path, force: true)
+          else
+            notes << "  Skipped a pair: #{File.basename(previous_file)} is missing"
+          end
         end
 
         previous_file = file_name
@@ -92,13 +101,14 @@ module SnapDiff
       # one to act on, and a stable order keeps the message diffable.
       areas = cluster(regions).sort_by { |area| [-area.pairs, -area.region.size] }
 
-      [areas, dimensions, dimension_changes]
+      [areas, dimensions, notes]
     end
 
     # Images of different sizes are never annotated (Reporters::Default
     # returns before annotate_and_save_images), so the annotated baseline
-    # this move consumes may not exist. Move it only when it does: raising
-    # ENOENT here would replace the real diagnostic with an error about the
+    # this move consumes may not exist; neither does it for a comparison that
+    # failed on a vanished capture. Move it only when it is there -- a move
+    # that raises would replace the real diagnostic with an error about the
     # report itself.
     def move_annotated_base_image(comparison, previous_file)
       annotated_base_image_path = comparison.reporter.annotated_base_image_path
@@ -163,11 +173,18 @@ module SnapDiff
     # two captures are of different-sized pages, so there is no region to mask
     # and nothing to annotate. Name the pair and the sizes, in the "WxH => WxH"
     # Reporters::Default uses.
-    def dimension_change_lines(dimension_changes)
-      dimension_changes.map do |change, previous_file, file_name|
-        "  Dimensions have changed between attempts: #{change} " \
-          "(#{File.basename(previous_file)} => #{File.basename(file_name)})"
-      end
+    def dimension_change_line(comparison, previous_file, file_name)
+      "  Dimensions have changed between attempts: #{comparison.reporter.dimension_change} " \
+        "(#{File.basename(previous_file)} => #{File.basename(file_name)})"
+    end
+
+    # A comparison that failed without measuring a region -- a capture that
+    # vanished before it was read -- still knows which input is gone. Its own
+    # reporter says so; without that line the message would list attempt
+    # paths with no explanation.
+    def failed_comparison_line(comparison, previous_file, file_name)
+      "  #{comparison.error_message.to_s.lines.first.to_s.chomp} " \
+        "(#{File.basename(previous_file)} => #{File.basename(file_name)})"
     end
 
     def area_line(area, total_pairs, dimensions)
