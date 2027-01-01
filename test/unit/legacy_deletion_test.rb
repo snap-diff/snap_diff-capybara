@@ -4,6 +4,7 @@ require "test_helper"
 require "open3"
 require "tmpdir"
 require "fileutils"
+require "timeout"
 require "unit/support_load_probe_test" # single source of truth for the canonical entry-point tables
 
 # THE 2.1 DELETION, ACTUALLY RUN.
@@ -32,7 +33,6 @@ class LegacyDeletionTest < ActiveSupport::TestCase
   DELETED = %w[
     capybara
     capybara_screenshot_diff
-    capybara-screenshot-diff.rb
     capybara_screenshot_diff.rb
     snap_diff/legacy_shims.rb
     snap_diff/deprecation.rb
@@ -59,7 +59,12 @@ class LegacyDeletionTest < ActiveSupport::TestCase
       %(require "snap_diff/integrations/minitest" if defined?(::Minitest))],
     ["snap_diff-capybara.rb",
       %(require "capybara_screenshot_diff"),
-      %(require "snap_diff")],
+      %(require "snap_diff"\nrequire "snap_diff/dsl")],
+    # The capybara-screenshot-diff gem-name entry is a pure alias door: it
+    # survives 2.1 (the gem name is still published) minus the deprecation
+    # channel it used to mark.
+    ["capybara-screenshot-diff.rb", %(require "snap_diff/deprecation"), nil],
+    ["capybara-screenshot-diff.rb", %(SnapDiff::Deprecation.legacy_entry_point!), nil],
     # The ADR-010 canonical-entry marker: it exists only to keep the v1
     # migration notice off canonical users while this file still loads the
     # v1 umbrella. With the umbrella gone there is nothing to suppress, and
@@ -158,7 +163,109 @@ class LegacyDeletionTest < ActiveSupport::TestCase
     end
   end
 
+  # The gate above proves the gem LOADS after the documented `git rm`. This
+  # one proves the WHOLE canonical suite runs against that tree: a copy of
+  # lib/, test/ and the bundle config with the Rakefile's deletion applied,
+  # executed in a fresh process. Static scans catch names in test source;
+  # only this catches a canonical test that depends on behaviour the deletion
+  # removes (a file it loads, a constant it expects, a require path).
+  #
+  # Skips itself when already running inside such a tree, so the child suite
+  # does not recurse.
+  test "the canonical suite passes against the 2.1-deleted tree" do
+    skip "already running against the 2.1-deleted tree" if ENV["SNAP_DIFF_DELETED_TREE"]
+
+    in_deleted_project_tree do |tree|
+      out, status = run_canonical_suite(tree)
+
+      assert status.success?, <<~MSG
+        The canonical suite does not survive the 2.1 deletion the Rakefile
+        documents. `rake test:canonical` is supposed to be exactly what still
+        passes after it:
+
+        #{out}
+      MSG
+    end
+  end
+
   private
+
+  def in_deleted_project_tree
+    Dir.mktmpdir("snapdiff_suite") do |dir|
+      tree = File.realpath(dir)
+
+      Dir.children(PROJECT_ROOT).each do |entry|
+        next if %w[.git tmp coverage].include?(entry)
+
+        FileUtils.cp_r(PROJECT_ROOT.join(entry).to_s, File.join(tree, entry))
+      end
+      FileUtils.mkdir_p(File.join(tree, "tmp"))
+
+      %w[
+        lib/capybara
+        lib/capybara_screenshot_diff
+        lib/capybara_screenshot_diff.rb
+        lib/snap_diff/legacy_shims.rb
+        lib/snap_diff/deprecation.rb
+        test/legacy
+      ].each do |relative|
+        target = File.join(tree, relative)
+        assert File.exist?(target), "2.1 deletion set names #{relative}, which does not exist"
+        FileUtils.rm_rf(target)
+      end
+
+      apply_edits(File.join(tree, "lib"))
+      init_git(tree)
+
+      yield tree
+    end
+  end
+
+  def init_git(tree)
+    system("git", "-C", tree, "init", "-q", exception: true)
+    system("git", "-C", tree, "config", "commit.gpgsign", "false", exception: true)
+    system("git", "-C", tree, "add", "-A", exception: true)
+    system("git", "-C", tree, "commit", "-qm", "2.1 deletion fixture", exception: true)
+  end
+
+  def run_canonical_suite(tree)
+    script = <<~RUBY
+      tree = ENV.fetch("SNAP_DIFF_DELETED_TREE_DIR")
+      tree_lib = File.join(tree, "lib")
+      $LOAD_PATH.unshift(tree_lib, File.join(tree, "test"))
+      Dir.chdir(tree)
+
+      files = Dir["test/unit/**/*_test.rb"] + Dir["test/integration/**/*_test.rb"]
+      files.reject! { |file| file.end_with?("test/unit/legacy_deletion_test.rb") }
+      files.sort.each { |file| require File.expand_path(file) }
+
+      strays = $LOADED_FEATURES.grep(%r{/lib/snap_diff(/|.rb\z)}).reject { |file| file.start_with?(tree_lib) }
+      unless strays.empty?
+        $stderr.puts "GATE: loaded from outside the deleted tree: \#{strays.join(", ")}"
+        exit! 1
+      end
+    RUBY
+
+    env = {
+      "BUNDLE_GEMFILE" => File.join(tree, "gems.rb"),
+      "SNAP_DIFF_DELETED_TREE" => "1",
+      "SNAP_DIFF_DELETED_TREE_DIR" => tree,
+      "COVERAGE" => nil
+    }
+    Timeout.timeout(300) do
+      Open3.capture2e(env, RbConfig.ruby, "-e", script, chdir: tree)
+    end
+  end
+
+  def apply_edits(lib_dir)
+    EDITS.each do |file, line, replacement|
+      target = Pathname.new(File.join(lib_dir, file))
+      source = target.read
+
+      assert_includes source, line, "2.1 edit for #{file} no longer matches the file"
+      target.write(source.sub(line + "\n", replacement ? replacement + "\n" : ""))
+    end
+  end
 
   # $LOADED_FEATURES holds resolved real paths, and Dir.mktmpdir hands back
   # the symlinked /var form on macOS -- so the gate's "outside the tree"
@@ -180,13 +287,7 @@ class LegacyDeletionTest < ActiveSupport::TestCase
         FileUtils.rm_rf(target)
       end
 
-      EDITS.each do |file, line, replacement|
-        target = Pathname.new(File.join(tree, file))
-        source = target.read
-
-        assert_includes source, line, "2.1 edit for #{file} no longer matches the file"
-        target.write(source.sub(line + "\n", replacement ? replacement + "\n" : ""))
-      end
+      apply_edits(tree)
 
       yield tree
     end

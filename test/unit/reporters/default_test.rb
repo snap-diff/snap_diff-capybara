@@ -171,7 +171,7 @@ class DefaultReporterTest < ActiveSupport::TestCase
     %w[header.diff.png header.base.diff.png header.heatmap.diff.png].each { |stale| FileUtils.touch(@_tmpdir / stale) }
 
     with_config_root(@_tmpdir) do
-      assert_equal <<~MESSAGE.chomp, SnapDiff::Comparison.new(new, base).processed.error_message
+      assert_equal <<~MESSAGE.chomp, SnapDiff::Comparison.new(new, base, driver: :vips).processed.error_message
         Dimensions have changed: 80x80 => 80x60
           baseline: header.base.png
           actual:   header.png

@@ -22,7 +22,7 @@ module DSLStub
   def make_comparison(fixture_base_image, fixture_new_image = nil, destination: "screenshot", **options)
     fixture_new_image ||= fixture_base_image
     snap = create_snapshot_for(fixture_base_image, fixture_new_image, name: destination)
-    SnapDiff::Comparison.new(snap.path, snap.base_path, **options)
+    SnapDiff::Comparison.new(snap.path, snap.base_path, {driver: :vips}.merge(options))
   end
 
   # Prepare images for comparison in a test
@@ -39,7 +39,7 @@ module DSLStub
   # SnapDiff::Reporting.count reads it to tally the run without triggering
   # a comparison the way `different?` would.
   ImageCompareStub = Struct.new(
-    :driver, :driver_options, :shift_distance_limit, :quick_equal?, :different?, :difference, :reporter,
+    :driver, :driver_options, :quick_equal?, :different?, :difference, :reporter,
     keyword_init: true
   ) do
     # The real Comparison reads this off the difference; the double stands for
@@ -54,7 +54,6 @@ module DSLStub
       driver: ::Minitest::Mock.new,
       reporter: ::Minitest::Mock.new,
       driver_options: SnapDiff.config.default_options,
-      shift_distance_limit: nil,
       quick_equal?: equal,
       different?: !equal,
       difference: TestDoubles::TestDifference.new(!equal)
@@ -62,7 +61,7 @@ module DSLStub
   end
 
   def take_stable_screenshot_with(snap, stability_time_limit: 0.01, wait: 10)
-    screenshoter = SnapDiff::StableScreenshoter.new({stability_time_limit: stability_time_limit, wait: wait})
+    screenshoter = SnapDiff::StableScreenshoter.new({stability_time_limit: stability_time_limit, wait: wait}, {driver: :vips})
     screenshoter.take_stable_screenshot(snap)
   end
 

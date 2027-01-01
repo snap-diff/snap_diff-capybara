@@ -6,7 +6,7 @@ class BrowserScreenshotTest < SystemTestCase
   setup do
     SnapDiff.config.blur_active_element = true
     @original_tolerance = SnapDiff.config.tolerance
-    SnapDiff.config.tolerance = (SnapDiff.config.driver == :vips) ? 0.035 : 0.13
+    SnapDiff.config.tolerance = 0.035
   end
 
   teardown do

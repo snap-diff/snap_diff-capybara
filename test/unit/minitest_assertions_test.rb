@@ -41,20 +41,6 @@ class MinitestAssertionsTest < ActiveSupport::TestCase
     test_class.new(:test_it).run
   end
 
-  test "#before_teardown skips the test when pending_if_new is enabled and a screenshot has no baseline" do
-    SnapDiff::Vcs.stub(:checkout_vcs, false) do
-      SnapDiff.config.stub(:pending_if_new, true) do
-        result = run_inner_test { screenshot("a") }
-
-        assert_predicate result, :skipped?
-        assert_equal(
-          "No baseline for: a. Commit the captured screenshots to record them.",
-          result.failures.first.message
-        )
-      end
-    end
-  end
-
   test "#screenshot and #assert_no_screenshot_changes count Minitest assertions" do
     SnapDiff::Vcs.stub(:checkout_vcs, false) do
       result = run_inner_test do
@@ -117,30 +103,6 @@ class MinitestAssertionsTest < ActiveSupport::TestCase
 
       # Not assert_empty: the no-committed-baseline notice shares this stream.
       refute_match(/Test is missing assertions/, err)
-    end
-  end
-
-  test "#before_teardown does not mask a real teardown error behind a pending skip" do
-    SnapDiff::Vcs.stub(:checkout_vcs, false) do
-      SnapDiff.config.stub(:pending_if_new, true) do
-        result = run_inner_test(teardown: proc {
-          super()
-          raise "boom from teardown"
-        }) { screenshot("a") }
-
-        refute_predicate result, :skipped?
-        assert_predicate result, :error?
-      end
-    end
-  end
-
-  test "#before_teardown does not skip the test when pending_if_new is disabled" do
-    SnapDiff::Vcs.stub(:checkout_vcs, false) do
-      SnapDiff.config.stub(:pending_if_new, false) do
-        result = run_inner_test { screenshot("a") }
-
-        assert_predicate result, :passed?
-      end
     end
   end
 end

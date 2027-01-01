@@ -21,8 +21,6 @@ class SystemTestCase < ActiveSupport::TestCase
     @orig_save_path = SnapDiff.config.save_path
     SnapDiff.config.save_path = "./doc/screenshots"
 
-    SnapDiff.config.driver = ENV.fetch("SCREENSHOT_DRIVER", "chunky_png").to_sym
-
     # TODO: Makes configurations copying and restoring much easier
 
     @orig_add_os_path = SnapDiff.config.add_os_path

@@ -32,24 +32,12 @@ class CompareApiTest < ActiveSupport::TestCase
     assert result.different?
   end
 
-  test ".compare accepts driver option" do
-    skip "VIPS not present" unless defined?(Vips)
-
-    result = SnapDiff.compare(
-      TEST_IMAGES_DIR / "a.png",
-      TEST_IMAGES_DIR / "a.png",
-      driver: :vips
-    )
-    assert result.quick_equal?
-  end
-
   test ".compare accepts tolerance options" do
     skip "VIPS not present" unless defined?(Vips)
 
     result = SnapDiff.compare(
       TEST_IMAGES_DIR / "a.png",
       TEST_IMAGES_DIR / "b.png",
-      driver: :vips,
       tolerance: 1.0
     )
     assert_not result.different?

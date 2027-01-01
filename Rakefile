@@ -14,12 +14,17 @@ task default: :test
 # stay green; in 2.1 they are deleted by the same commit that deletes what
 # they test:
 #
-#   git rm -r lib/capybara* lib/capybara_screenshot_diff.rb \
+#   git rm -r lib/capybara lib/capybara_screenshot_diff \
+#             lib/capybara_screenshot_diff.rb \
 #             lib/snap_diff/legacy_shims.rb lib/snap_diff/deprecation.rb \
 #             test/legacy
 #
+# `lib/capybara-screenshot-diff.rb` is NOT deleted: it is the Bundler entry
+# for that published gem name and stays, repointed at snap_diff-capybara
+# (the deletion edits it the same way it edits snap_diff-capybara.rb).
 # A directory rather than a list in this file: there is nothing to keep in
-# sync, and the deletion is one `git rm -r`.
+# sync, and the deletion is one `git rm -r`. The canonical gate simulates it
+# for real in test/unit/legacy_deletion_test.rb.
 #
 # `rake test`           -- everything, today's gate.
 # `rake test:canonical` -- exactly what must still pass once test/legacy and

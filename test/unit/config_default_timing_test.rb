@@ -78,14 +78,9 @@ class ConfigDefaultTimingTest < ActiveSupport::TestCase
       capybara_screenshot_options: {},
       delayed: true,
       area_size_limit: nil,
-      fail_if_new: false,
-      pending_if_new: false,
-      fail_on_difference: true,
       color_distance_limit: nil,
       enabled: true,
-      shift_distance_limit: nil,
       skip_area: nil,
-      driver: :auto,
       tolerance: nil,
       perceptual_threshold: nil,
       screenshoter: SnapDiff::Screenshoter,
@@ -99,33 +94,6 @@ class ConfigDefaultTimingTest < ActiveSupport::TestCase
     check("default_options[:wait] follows Capybara.default_max_wait_time set after require",
       42.5, SnapDiff.config.default_options[:wait])
 
-    # fail_if_new is live too: CI appearing after the require is seen.
-    ENV["CI"] = "1"
-    check("fail_if_new follows ENV['CI'] set after require", true, SnapDiff.config.fail_if_new)
-  RUBY
-
-  # Probe B: fail_if_new precedence. The ENV["CI"] sniff is the FALLBACK,
-  # read live in both directions; an explicit setting outranks it whenever
-  # the variable appears (insta#924, jest#12288). Entered with CI=1 set
-  # before the require, so a require-time freeze is distinguishable.
-  CI_PRECEDENCE_SCRIPT = CHECK_HELPER + <<~RUBY
-    require ENV.fetch("PROBE_ENTRY")
-    check("CI=1 at require", true, SnapDiff.config.fail_if_new)
-
-    ENV.delete("CI")
-    check("CI unset after require is seen", false, SnapDiff.config.fail_if_new)
-
-    ENV["CI"] = "1"
-    SnapDiff.config.fail_if_new = false
-    check("explicit false outranks CI=1", false, SnapDiff.config.fail_if_new)
-
-    ENV.delete("CI")
-    SnapDiff.config.fail_if_new = true
-    check("explicit true outranks CI unset", true, SnapDiff.config.fail_if_new)
-
-    ENV["CI"] = "1"
-    SnapDiff.config.fail_if_new = nil
-    check("nil hands it back to the environment", true, SnapDiff.config.fail_if_new)
   RUBY
 
   # Probe C: a Rails module with .root defined BEFORE the require wins over
@@ -147,12 +115,8 @@ class ConfigDefaultTimingTest < ActiveSupport::TestCase
   RUBY
 
   ENTRY_POINTS.each do |entry|
-    test "#{entry}: defaults snapshot matches; pwd frozen at require, wait and fail_if_new live" do
+    test "#{entry}: defaults snapshot matches; pwd frozen at require, wait live" do
       run_probe(SNAPSHOT_SCRIPT, {"PROBE_ENTRY" => entry, "CI" => nil})
-    end
-
-    test "#{entry}: an explicit fail_if_new outranks ENV['CI'], which is otherwise read live" do
-      run_probe(CI_PRECEDENCE_SCRIPT, {"PROBE_ENTRY" => entry, "CI" => "1"})
     end
 
     test "#{entry}: Rails.root defined before require wins; reassigning it after require is not seen" do
