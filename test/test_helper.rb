@@ -87,7 +87,8 @@ SnapDiff.config.root = Rails.root
 SnapDiff.config.save_path = "./doc/screenshots"
 
 # libvips is the only backend 2.1 supports. On the 2.0 line it is optional so
-# the vips-gated tests skip themselves; CI must have it installed.
+# the vips-gated tests skip themselves, but CI and `rake test:canonical` must
+# have it installed.
 begin
   require "vips"
 rescue LoadError
