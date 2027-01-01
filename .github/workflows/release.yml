@@ -20,7 +20,12 @@ jobs:
       contents: write
 
     steps:
+      # Full history: AI integration tests skip themselves unless the AI
+      # surface changed vs origin/master (no merge-base in a shallow clone).
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
       - uses: ./.github/actions/setup-ruby-and-dependencies
         with:
           ruby-version: "4.0"
@@ -51,6 +56,7 @@ jobs:
       - name: Test
         run: bundle exec rake test
         env:
+          DISABLE_SKIP_TESTS: 1
           SCREENSHOT_DRIVER: vips
 
       # Idempotent so a failed run can be re-dispatched (bit us at beta1):
