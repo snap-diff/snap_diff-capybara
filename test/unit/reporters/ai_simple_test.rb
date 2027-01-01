@@ -107,8 +107,10 @@ class AISimpleReporterTest < Minitest::Test
     SnapDiff::AI.merge_state!(nil)
     SnapDiff::AI.merge_state!("garbage")
     SnapDiff::AI.merge_state!({})
+    SnapDiff::AI.merge_state!({"results" => "not-an-array"})
+    SnapDiff::AI.merge_state!({"results" => [nil, "junk", {"name" => "homepage", "verdict" => "flaky"}]})
 
-    assert_empty SnapDiff::AI.results
+    assert_equal ["homepage"], SnapDiff::AI.results.map { |r| r[:name] }
   end
 
   def test_backend_failure_skips_the_assertion_instead_of_raising

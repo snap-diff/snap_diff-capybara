@@ -103,7 +103,7 @@ missing_drivers = DriverCoverage.missing_for_ci(
   ci: ENV["CI"],
   exclude: ENV["CI_EXPECTED_DRIVERS_EXCLUDE"]&.split(",")&.map(&:to_sym)
 )
-abort("[capybara-screenshot-diff] CI is missing expected driver(s): #{missing_drivers.join(", ")}") if missing_drivers.any?
+abort("[snap_diff] CI is missing expected driver(s): #{missing_drivers.join(", ")}") if missing_drivers.any?
 
 class ActiveSupport::TestCase
   include TestHelpers::Assertions

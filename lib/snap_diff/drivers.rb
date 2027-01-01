@@ -52,7 +52,15 @@ module SnapDiff
     # JRuby defaults to parallel threads), and an unguarded `hash[key] ||=`
     # runs the block twice instead of caching once.
     def self.fetch_class(driver)
-      @registry_mutex.synchronize { @registry[driver] ||= yield }
+      @registry_mutex.synchronize do
+        cached = @registry[driver]
+        next cached if cached
+
+        resolved = yield
+        # A legacy registration written through the exposed hash while the
+        # block ran must win over the built-in resolution, not be overwritten.
+        @registry[driver] ||= resolved
+      end
     end
 
     # Canonical driver-class cache (ADR-008 step 5b, ex

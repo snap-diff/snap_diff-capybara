@@ -79,6 +79,7 @@ class VcsTest < ActiveSupport::TestCase
   test "#checkout_vcs raises when git lfs smudge fails instead of reporting a checkout" do
     screenshot_path = file_fixture("images/a.png")
     base_screenshot_path = Pathname.new(@base_screenshot.path)
+    existing = base_screenshot_path.binread
 
     calls = []
     failing_smudge = ->(*args, **_opts) do
@@ -98,7 +99,8 @@ class VcsTest < ActiveSupport::TestCase
     end
 
     assert_equal 2, calls.size
-    refute_predicate base_screenshot_path, :exist?, "a failed smudge must not leave a partial baseline behind"
+    assert_equal existing, base_screenshot_path.binread, "a failed smudge must not remove an existing baseline"
+    assert_empty Dir.glob("#{base_screenshot_path}.{show,smudge}-*"), "temp checkout files must be cleaned up"
   end
 
   def with_env(vars)

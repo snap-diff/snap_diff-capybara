@@ -77,5 +77,23 @@ class AreaCalculatorTest < ActiveSupport::TestCase
         assert_match(/matched no visible element/, error.message)
       end
     end
+
+    test "#calculate_crop keeps the selector after an unmatched lookup so a retry still applies it" do
+      calculator = SnapDiff::AreaCalculator.new("#late-crop", nil)
+      attempts = 0
+      lookup = lambda do |_selector|
+        attempts += 1
+        (attempts == 1) ? [] : [[0, 0, 100, 100]]
+      end
+
+      SnapDiff::BrowserHelpers.stub(:bounds_for_css, lookup) do
+        assert_raises(SnapDiff::Error) { calculator.calculate_crop }
+        region = calculator.calculate_crop
+
+        assert_kind_of SnapDiff::Region, region
+        assert_equal [0, 0, 100, 100], region.to_edge_coordinates
+      end
+      assert_equal 2, attempts
+    end
   end
 end
