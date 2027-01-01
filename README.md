@@ -3,7 +3,7 @@
 [![Test](https://github.com/snap-diff/snap_diff-capybara/actions/workflows/test.yml/badge.svg)](https://github.com/snap-diff/snap_diff-capybara/actions/workflows/test.yml)
 [![DeepWiki](https://img.shields.io/badge/DeepWiki-snap--diff%2Fsnap__diff--capybara-blue.svg?logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTEyIDJhMTAgMTAgMCAxIDAgMCAyMCAxMCAxMCAwIDAgMCAwLTIweiIvPjxwYXRoIGQ9Ik0xMiA2djEyIi8+PHBhdGggZD0iTTYgMTJoMTIiLz48L3N2Zz4=)](https://deepwiki.com/snap-diff/snap_diff-capybara)
 
-# Capybara::Screenshot::Diff
+# SnapDiff
 
 Stop shipping UI bugs. Take screenshots in your Capybara tests, commit baselines to git, and let CI catch visual regressions in pull requests — no cloud service, no subscription, runs entirely in your test suite.
 
@@ -11,52 +11,84 @@ Stop shipping UI bugs. Take screenshots in your Capybara tests, commit baselines
 
 **Why this gem?** Baselines live in git — review UI changes in pull requests like you review code. Runs offline, works in CI, zero vendor lock-in. Unlike Percy/Chromatic (paid SaaS), nothing to sign up for. Unlike BackstopJS, no Node required.
 
-> **2.0 is the transitional release.** The gem's canonical namespace is now `SnapDiff`. Upgrading from 1.x is a version bump — every legacy `Capybara::Screenshot::Diff` / `CapybaraScreenshotDiff` name still resolves to the same object and keeps working. A legacy **config accessor**, an `include Capybara::Screenshot[::Diff]`, `Diff.default_options`, or a lazily shimmed legacy constant prints one migration notice per process (shimmed constants also warn once each). **The legacy integration require is not one of those doors** — `require "capybara_screenshot_diff/minitest"` plus `include CapybaraScreenshotDiff::Minitest::Assertions` is silent by design, because those names are eager aliases with no `const_missing` to hook. See [which names warn](docs/UPGRADING.md#deprecation-warnings). Silence the ones that do via `SnapDiff.silence_deprecations = true` or `SNAP_DIFF_SILENCE_DEPRECATIONS=1`.
->
-> **2.1 removes what 2.0 warns about**: the legacy namespaces, the ChunkyPNG driver, `shift_distance_limit`, the `driver:` setting and the driver abstraction — libvips becomes the only backend. There is no 3.0. Writing new code? Start from [SnapDiff — the canonical API](docs/snapdiff.md), which uses canonical names only. Migrating an existing suite? See the [upgrade guide](docs/UPGRADING.md).
->
-> **Two gem names, one gem — new projects should install [`snap_diff-capybara`](https://rubygems.org/gems/snap_diff-capybara).** It is the forward-looking name, matching this repository, and carries byte-identical content to [`capybara-screenshot-diff`](https://rubygems.org/gems/capybara-screenshot-diff) from 2.0.0 on. The older name is not deprecated and keeps working — if you are already on it, there is nothing you must do.
->
-> **Pin the version, whichever name you use.** Use `"~> 2.0.0"` to stay on the 2.0 line: it resolves to 2.0.0 and later 2.0.x releases, so a `bundle update` cannot pull in 2.1 and its removals.
->
-> **Install one name, never both** — with both in a Gemfile the gem raises `SnapDiff::DualInstallError` at require time.
+> **Compatibility:** new projects install `snap_diff-capybara` and use the canonical
+> `SnapDiff` names shown on this page. Install one name, never both — with both
+> `snap_diff-capybara` and `capybara-screenshot-diff` in a Gemfile the gem raises
+> `SnapDiff::DualInstallError` at require time. 2.0 keeps the legacy
+> `Capybara::Screenshot::Diff` / `CapybaraScreenshotDiff` names working while warning about
+> what 2.1 removes; gem names, pinning, deprecation warnings and the 1.x migration are
+> covered in the [upgrade guide](docs/UPGRADING.md).
 
-## Quick Start (5 minutes)
+## Install
 
-> Already using Capybara for system tests? Add the gem and you're ready. New to system tests? See [Rails System Testing guide](https://guides.rubyonrails.org/testing.html#system-testing).
+Add the gem and its image backend to your Gemfile:
 
 ```ruby
 # Gemfile
-gem 'snap_diff-capybara', '~> 2.0.0'   # 2.0.0 is out; '~> 2.0.0' tracks 2.0.x
-gem 'ruby-vips'                        # The image backend. Needs libvips — see Installation below
+gem "snap_diff-capybara", "~> 2.0.0"   # 2.0.0 is out; ~> 2.0.0 tracks 2.0.x
+gem "ruby-vips"                         # image backend (needs libvips, below)
 ```
 
-`'~> 2.0.0'` resolves to 2.0.0 and later 2.0.x releases, never 2.1 (a looser `'~> 2.0'`
-would also admit 2.1). Swap in `gem 'capybara-screenshot-diff', '~> 2.0.0'` if you
-already use that name — both publish identical content.
+`"~> 2.0.0"` resolves to 2.0.0 and later 2.0.x releases, never 2.1 (a looser `"~> 2.0"`
+would also admit 2.1). Swap in `gem "capybara-screenshot-diff", "~> 2.0.0"` if you already
+use that name — both publish identical content.
 
-The gem ships no image backend of its own. Add `ruby-vips` (recommended, and the only
-backend from 2.1 on) or `chunky_png` (pure Ruby, no system library, removed in 2.1) — with
-neither, comparisons raise `Wrong adapter nil. Available adapters: []`.
+**Backend prerequisite:** `ruby-vips` is a thin wrapper and needs libvips installed first:
+
+```bash
+# macOS
+brew install vips
+# Debian / Ubuntu
+sudo apt-get install libvips-dev
+```
+
+Then run `bundle install`. Without the system library and gem, comparisons fail with
+`Wrong adapter nil. Available adapters: []` or a `ruby-vips` load error — see
+[Troubleshooting](#troubleshooting).
+
+> **Browser driver:** browser-based setups use Selenium. Rails system tests already have
+> `selenium-webdriver`; outside Rails, add `gem "selenium-webdriver"` to the Gemfile (see the
+> RSpec, Cucumber and Non-Rails Capybara examples).
+
+## Choose your setup
+
+Each example is a complete minimal setup: the exact `require`, assertion mixin or matcher,
+pinned browser dimensions, and the test command.
+
+| Your setup | Example | Run tests with |
+|------------|---------|----------------|
+| Rails + Minitest | [Rails / Minitest](docs/snapdiff.md#minitest) | `bin/rails test:system` |
+| RSpec | [RSpec](docs/snapdiff.md#rspec) | `bundle exec rspec` |
+| Cucumber | [Cucumber](docs/snapdiff.md#cucumber) | `bundle exec cucumber` |
+| Non-Rails Capybara | [Non-Rails Capybara](docs/snapdiff.md#non-rails-capybara) | `bundle exec ruby -Itest test/homepage_test.rb` |
+
+## Quick Start (5 minutes)
+
+The Rails + Minitest setup, end to end. Already using Capybara for system tests? Add the gem
+and you're ready. New to system tests? See
+[Rails System Testing guide](https://guides.rubyonrails.org/testing.html#system-testing).
+
+**1. Load the Minitest integration** in `test/test_helper.rb`:
 
 ```ruby
-# test/test_helper.rb
 require "snap_diff/integrations/minitest"
 ```
 
+**2. Include the assertions and pin the browser** in `test/application_system_test_case.rb`:
+
 ```ruby
-# test/application_system_test_case.rb
 require "test_helper"
 
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   driven_by :selenium, using: :headless_chrome, screen_size: [1400, 1400]
 
-  include SnapDiff::Minitest::Assertions
+  include SnapDiff::Minitest::Assertions   # also includes SnapDiff::DSL
 end
 ```
 
+**3. Write a test** in `test/system/homepage_test.rb`:
+
 ```ruby
-# test/system/homepage_test.rb
 require "application_system_test_case"
 
 class HomepageTest < ApplicationSystemTestCase
@@ -67,47 +99,86 @@ class HomepageTest < ApplicationSystemTestCase
 end
 ```
 
-> **Pin the browser.** `driven_by` is not optional decoration in a pixel-diffing suite.
-> Rails falls back to a *visible* browser at whatever size and pixel ratio the machine
-> gives it: the same page that captures as **1400x1257** with the line above captures as
-> **2800x1610** without it, and every comparison then fails with `Dimensions have changed`.
-> Both `require` lines matter too — Rails does not autoload `test/`, so dropping either
-> one raises `NameError: uninitialized constant`.
+> **Both `require` lines and the pinned dimensions matter.** `driven_by` is not decoration in
+> a pixel-diffing suite: without it Rails uses a visible browser at whatever size and pixel
+> ratio the machine gives it, so the same page that captures as 1400x1257 now captures as
+> 2800x1610 and fails with `Dimensions have changed`. Rails does not autoload `test/`, so
+> dropping either `require` raises `NameError: uninitialized constant`.
 
 `SnapDiff::Minitest::Assertions` already includes `SnapDiff::DSL`, so no separate include is
-needed. The legacy `require "capybara_screenshot_diff/minitest"` +
-`include CapybaraScreenshotDiff::Minitest::Assertions` still work and resolve to these same
-objects — 2.1 removes them, so new suites should start here. See
-[SnapDiff — the canonical API](docs/snapdiff.md).
+needed. (`screenshot` still works as a shorthand, and is safe to override in your own helpers
+— the gem no longer calls it internally.)
 
-(`screenshot` still works as a shorthand, and is safe to override in your own helpers — the gem no longer calls it internally.)
+### First run: record, commit, compare
 
-Then run these steps in order:
+Baselines are read from **git** (`git show HEAD:<path>`), not from your working directory. A
+screenshot with no *committed* baseline is therefore recorded, not compared — the first run
+always passes.
+
+**1. Record baselines** with the task that runs system tests:
 
 ```bash
-# Step 1: Save baselines (first run always passes)
-bin/rails test:system
-
-# Step 2: Commit baselines to git
-git add doc/screenshots/
-git commit -m "chore: add screenshot baselines"
-
-# Step 3: Now comparisons work — change your UI and re-run
 bin/rails test:system
 ```
 
-> **Run the task that actually runs system tests.** In a Rails app, `rake test`
-> and `rails test` skip `test/system/` — you get `0 runs` and no baselines, which
-> looks like a pass. Use `rails test:system` (or `rails test test/system`).
-> Outside Rails, run whatever task loads your Capybara tests.
+The first run names every capture as a new, uncompared screenshot:
 
-After Step 1, you'll see:
 ```text
-doc/screenshots/
-  homepage.png          <- your baseline (commit this)
+[snap_diff] No committed baseline for doc/screenshots/homepage.png -- nothing was compared. Commit it to enable comparison.
+[snap_diff] 0 verified, 0 changed, 1 new (not verified). NOTHING WAS VERIFIED -- no screenshot was compared to a committed baseline.
 ```
 
-Add diff artifacts to `.gitignore` — these are generated at runtime and should not be committed:
+**2. Verify and commit the baselines:**
+
+```bash
+git status                                     # doc/screenshots/homepage.png is untracked
+git add doc/screenshots/homepage.png
+git commit -m "chore: add screenshot baselines"
+```
+
+Before staging, `git status` lists the new PNGs; check that the `[snap_diff]` summary's
+**new** count matches the screenshots you expect. If the summary is all zeros (`0 verified,
+0 changed, 0 new`) and git is clean, no system test ran — see
+[Troubleshooting](#troubleshooting).
+
+> **If `git add` refuses the path,** your repository ignores `/doc/` or `doc/screenshots/`.
+> Either force-add the baselines (`git add -f doc/screenshots/homepage.png`) or point
+> `SnapDiff.config.save_path` at a path your `.gitignore` does not exclude.
+
+> **Recording baselines on CI:** a fresh CI checkout has no committed baselines, and new
+> screenshots fail there by default (`fail_if_new`). Bootstrap from a local run and commit the
+> PNGs, or run one dedicated job with `SNAP_DIFF_ACCEPT_SCREENSHOTS=1` to record them, then
+> commit the result. Do not leave `record: :all` in committed config — the gem refuses it
+> under CI.
+
+**3. Compare.** With the baseline committed, the next run compares against it:
+
+```text
+[snap_diff] 1 verified, 0 changed, 0 new (not verified).
+```
+
+**4. Handle a change.** Change the page and re-run. The test fails and reports what moved:
+
+```text
+Screenshot does not match for 'homepage': the change spans 41520 of 1960000 px (2.12% of the 1400x1400 image)
+  changed region: [8,8,1392,38] (left,top,right,bottom edges)
+  difference level: 0.0212 (2.12% of the image area)
+  judged against: tolerance 0.001
+  baseline:           doc/screenshots/homepage.base.png
+  actual:             doc/screenshots/homepage.png
+  baseline annotated: doc/screenshots/homepage.base.diff.png
+  actual annotated:   doc/screenshots/homepage.diff.png
+  heatmap:            doc/screenshots/homepage.heatmap.diff.png
+  test/system/homepage_test.rb:8
+```
+
+The run also rewrites `doc/screenshots/homepage.png` with the new capture. Review
+`homepage.diff.png`, then commit the updated baseline if the change is intentional (see
+[Accepting an intentional change](#accepting-an-intentional-change)), or fix the page if it
+is a regression.
+
+Add generated diff artifacts to `.gitignore` so only baselines are committed:
+
 ```gitignore
 # Screenshot diff artifacts (generated, not committed)
 *.diff.png
@@ -118,10 +189,8 @@ snap_diff_report.html
 snap_diff_manifest.json
 ```
 
-If you skip Step 2 and push to CI, the build will fail — `fail_if_new` is `true` by default in CI.
-
-For RSpec, Cucumber, or non-Rails setup, see [SnapDiff — the canonical API](docs/snapdiff.md#quick-start)
-(or [Framework Setup](docs/framework-setup.md) for the same wiring in legacy names).
+If you skip committing the baselines and push to CI, the build fails — new screenshots fail
+by default on CI (`fail_if_new`).
 
 ### For Non-Rails Projects (Hugo, Jekyll, Static Sites)
 
@@ -142,14 +211,13 @@ rather than compared.
 
 ## What Happens When a Screenshot Changes
 
-The test fails with a clear message and generates diff files:
+The test fails with the message shown in [Handle a change](#4-handle-a-change) and writes
+the diff artifacts next to the baseline:
 
 ```text
-Screenshot does not match for 'homepage': ({"area_size":41520.0,"region":[8.0,8.0,1392.0,38.0]})
-doc/screenshots/homepage.png
-doc/screenshots/homepage.base.diff.png
-doc/screenshots/homepage.diff.png
-doc/screenshots/homepage.heatmap.diff.png
+Screenshot does not match for 'homepage': the change spans 41520 of 1960000 px (2.12% of the 1400x1400 image)
+  changed region: [8,8,1392,38] (left,top,right,bottom edges)
+  ...
 ```
 
 Open `doc/screenshots/homepage.diff.png` to see exactly what changed. If the change is intentional, see [Accepting an intentional change](#accepting-an-intentional-change).
@@ -220,6 +288,64 @@ commit. To do the same on CI, set the variable on a dedicated job; see
 default off CI) and `:none` (the default under CI; a missing baseline always fails); see
 [Record modes](docs/configuration.md#record-modes--accepting-changes).
 
+## Troubleshooting
+
+Organized by the error you actually see.
+
+### `Wrong adapter nil. Available adapters: []`
+
+**Symptom:** comparisons fail with this, or loading fails with
+``Required ruby-vips gem is missing. Add `gem "ruby-vips"` to Gemfile`` or a libvips
+shared-library error.
+
+**Fix:** install both halves of the image backend. Add `gem "ruby-vips"` to the Gemfile and
+install libvips (`brew install vips` on macOS, `sudo apt-get install libvips-dev` on
+Debian/Ubuntu), then `bundle install`. The gem ships no image library of its own;
+`ruby-vips` without the libvips system package fails at load time too.
+
+### `NameError: uninitialized constant SnapDiff::Minitest::Assertions` (or `LoadError` for `snap_diff/minitest`)
+
+**Symptom:** the suite fails to load with a missing constant or missing file.
+
+**Fix:** the integration require is missing or at the wrong path. It lives one level down:
+`require "snap_diff/integrations/minitest"` (or `/rspec`, `/cucumber`) in
+`test/test_helper.rb`, and `test/application_system_test_case.rb` must start with
+`require "test_helper"` before it includes `SnapDiff::Minitest::Assertions` — Rails does not
+autoload `test/`. In a test file, `NameError: uninitialized constant
+ApplicationSystemTestCase` means `require "application_system_test_case"` is missing.
+
+### `0 runs, 0 assertions, 0 failures` with `rails test` / `rake test`
+
+**Symptom:** the suite looks green, but no screenshots were captured and `doc/screenshots/`
+has no baselines.
+
+**Fix:** in a Rails app, `rake test` and `rails test` skip `test/system/`. Run
+`bin/rails test:system` (or `bin/rails test test/system`). Outside Rails, run the task that
+loads your Capybara tests. Confirm the end-of-run `[snap_diff]` line reports non-zero counts
+and `git status` shows the baselines.
+
+### `Dimensions have changed: 1400x1257 => 1400x1400`
+
+**Symptom:** every comparison fails with a dimension mismatch (committed baseline size `=>`
+current capture size).
+
+**Fix:** pin the browser dimensions. In Rails system tests use
+`driven_by :selenium, using: :headless_chrome, screen_size: [1400, 1400]`; elsewhere set
+`SnapDiff.config.window_size = [1400, 1400]`. Re-record and commit the baselines after
+pinning — captures taken at the old size cannot match.
+
+### `No existing screenshot found for doc/screenshots/homepage.png!`
+
+**Symptom:** on CI (or with `record: :none`) a new screenshot fails with this error; locally
+you may instead see `[snap_diff] No committed baseline for ... -- nothing was compared`.
+
+**Fix:** baselines are read from git, and new screenshots fail by default on CI
+(`fail_if_new`). Record them locally with `bin/rails test:system`, then
+`git add doc/screenshots/ && git commit`. If `git add` refuses the path because `/doc/` or
+`doc/screenshots/` is ignored, use `git add -f doc/screenshots/...` or move `save_path`. To
+record during a CI job, run it with `SNAP_DIFF_ACCEPT_SCREENSHOTS=1`, review the images, and
+commit them. Staging alone does nothing: it is the commit that moves `HEAD`.
+
 ## Web UI for Reviewing Screenshot Changes
 
 Add one line to get an interactive dashboard for reviewing all screenshot differences:
@@ -262,6 +388,8 @@ Plug in your own backend (a local VLM, a decision API) with
 Works without a browser — PDFs, generated images, CI artifacts:
 
 ```ruby
+require "snap_diff"
+
 result = SnapDiff.compare("baseline.png", "current.png")
 result.different?    # => true if visually different
 result.quick_equal?  # => true if byte-identical
@@ -337,7 +465,7 @@ still lists the screenshot in `snap_diff_report.html`, marked "could not render"
 
 ## Installation
 
-**Requirements:** Ruby 3.2+, Capybara 2–3. Rails 7.1+ for Rails integration; non-Rails projects supported via `SnapDiff.serve()`. For the `:vips` driver (recommended, and the only backend from 2.1 on): [libvips 8.9+](https://libvips.github.io/libvips/install.html). On macOS: `brew install vips`. On Ubuntu: `apt-get install libvips-dev`.
+**Requirements:** Ruby 3.2+, Capybara 2–3, and the image backend — `ruby-vips` plus [libvips 8.9+](https://libvips.github.io/libvips/install.html) (`brew install vips` on macOS, `sudo apt-get install libvips-dev` on Ubuntu). Rails 7.1+ for Rails system tests; non-Rails projects work with plain Capybara or `SnapDiff.serve()`.
 
 Check your setup with `bundle exec snap_diff doctor` — it verifies the Ruby version, image backend, git repository state, screenshot path, configuration and baselines, and prints a fix for anything missing. See [Setup Doctor](docs/doctor.md).
 
@@ -345,7 +473,7 @@ Check your setup with `bundle exec snap_diff doctor` — it verifies the Ruby ve
 
 - [SnapDiff — the canonical API](docs/snapdiff.md) — setup, config, object map, custom drivers & reporters, canonical names only
 - [Upgrading](docs/UPGRADING.md) — 1.x → 2.0, every renamed constant, which names warn, what 2.1 removes, rollback
-- [Framework Setup](docs/framework-setup.md) — Minitest, RSpec, Cucumber
+- [Framework Setup](docs/framework-setup.md) — legacy names for Minitest, RSpec, Cucumber (canonical examples are in [SnapDiff — the canonical API](docs/snapdiff.md#quick-start))
 - [CI & Non-Rails Integration](docs/ci-integration.md) — GitHub Actions, reusable action, static sites, baseline updates
 - [Configuration Reference](docs/configuration.md) — all options explained
 - [Image Processing Drivers](docs/drivers.md) — VIPS, ChunkyPNG, perceptual threshold
