@@ -70,14 +70,20 @@ bundle exec standardrb --fix
 
 ## CI: a green PR does not always mean a green master
 
-CI is tiered to stay inside free-tier Actions minutes. What runs where:
+CI is tiered to stay inside free-tier Actions minutes. Both workflows are
+**path-filtered**: `Test` runs only for changes to Ruby files, gemfiles, the
+gemspec, `gems.rb`, or the workflows/actions themselves, and `Lint` only for
+Ruby and YAML files. A push touching none of those (docs, images, fixtures)
+triggers nothing, so neither PRs nor `master` get a CI verdict for it.
+
+What runs where, when the path filters match:
 
 | Trigger | Jobs |
 |---------|------|
-| Every PR push and every `master` push | `Test` (full suite, Ruby 4.0 / Rails 8.1, vips, coverage, failure screenshots) and `CI Gate` |
-| Every PR push | `Lint` (Standard Ruby + yamllint) — `master` pushes do not re-lint |
-| `master` push only | `Test Ruby & Rails (compat)` — three cells: Ruby 3.3/7.1, 3.4/7.2, 3.4/8.0 |
-| PR carrying the **`full-ci`** label | the full `Test Ruby & Rails` cross product (11 cells), `Test Drivers` (6 cells), `Test JRuby` |
+| Every matching PR push and `master` push | `Test` (full suite, Ruby 4.0 / Rails 8.1, vips, coverage, failure screenshots) and `CI Gate` |
+| Every matching PR push | `Lint` (Standard Ruby + yamllint) — `master` pushes do not re-lint |
+| Matching `master` push only | `Test Ruby & Rails (compat)` — three cells: Ruby 3.2/7.1 (the gemspec floor), 3.4/7.2, 3.4/8.0 |
+| PR carrying the **`full-ci`** label | the full `Test Ruby & Rails` matrix (13 cells, including the experimental edge cell and Ruby 3.2), `Test Drivers` (6 cells), `Test JRuby` |
 | Weekly cron and manual dispatch | the full matrix, `Test Drivers`, `Test JRuby`, and `Test Report Upload` (dispatch only) |
 
 **A pull request therefore runs only the critical jobs** — Lint, `Test` and the
@@ -95,10 +101,11 @@ The `Test` job uses the setup action's uncached apt path on purpose: that is the
 direct-after-checkout path a new contributor hits, and it is the reason no
 separate minimal-setup job exists anymore.
 
-The full matrix is a **cross product** (11 cells, ~30 min) and only runs on the
-weekly cron, dispatch or `full-ci`; the `master` compat lane keeps three
-representative pairs (~8 min). Combinations outside both are not proven on
-every merge; that is the trade.
+The full matrix is a **13-cell set** (the 3×4 cross product minus Ruby 4.0 ×
+Rails 7.1, plus the Ruby 4.0 edge-Rails cell and a Ruby 3.2 / Rails 7.1 floor
+cell, ~36 min) and only runs on the weekly cron, dispatch or `full-ci`; the
+`master` compat lane keeps three representative pairs (~8 min). Combinations
+outside both are not proven on every merge; that is the trade.
 
 Two things about reading CI results here:
 

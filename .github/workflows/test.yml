@@ -92,9 +92,10 @@ jobs:
           path: coverage
 
   # Cheap compatibility cover on master: one cell on the oldest supported pair
-  # and two mid-span pairs, so a merge that breaks a supported Ruby/Rails floor
-  # is caught on the merge rather than at the next weekly run. The full cross
-  # product is on the weekly drift check, dispatch and the 'full-ci' label.
+  # (Ruby 3.2 is the gemspec floor) and two mid-span pairs, so a merge that
+  # breaks a supported Ruby/Rails floor is caught on the merge rather than at
+  # the next weekly run. The full cross product is on the weekly drift check,
+  # dispatch and the 'full-ci' label.
   matrix-compat:
     name: Test Ruby & Rails (compat)
     if: github.ref == 'refs/heads/master' && github.event_name == 'push'
@@ -107,7 +108,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - ruby-version: "3.3"
+          - ruby-version: "3.2"
             gemfile: rails71_gems.rb
           - ruby-version: "3.4"
             gemfile: rails72_gems.rb
@@ -165,6 +166,11 @@ jobs:
           - ruby-version: "4.0"
             gemfile: edge_gems.rb
             experimental: true
+          # The gemspec's declared floor (required_ruby_version ">= 3.2") is
+          # outside the axes above, so pin one cell there: Ruby 3.2 / Rails 7.1.
+          - ruby-version: "3.2"
+            gemfile: rails71_gems.rb
+            experimental: false
 
     env:
       BUNDLE_GEMFILE: gemfiles/${{ matrix.gemfile }}
