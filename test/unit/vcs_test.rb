@@ -76,6 +76,31 @@ class VcsTest < ActiveSupport::TestCase
     assert_equal screenshot_path.size, base_screenshot_path.size
   end
 
+  test "#checkout_vcs raises when git lfs smudge fails instead of reporting a checkout" do
+    screenshot_path = file_fixture("images/a.png")
+    base_screenshot_path = Pathname.new(@base_screenshot.path)
+
+    calls = []
+    failing_smudge = ->(*args, **_opts) do
+      calls << args.join(" ")
+      calls.size == 1
+    end
+
+    SnapDiff.config.stub(:use_lfs, true) do
+      SnapDiff::Vcs.stub(:system, failing_smudge) do
+        error = assert_raises(SnapDiff::Error) do
+          SnapDiff::Vcs.checkout_vcs(@tmp_dir, screenshot_path, base_screenshot_path)
+        end
+
+        assert_match(/git lfs smudge/, error.message)
+        assert_match(/a\.png/, error.message)
+      end
+    end
+
+    assert_equal 2, calls.size
+    refute_predicate base_screenshot_path, :exist?, "a failed smudge must not leave a partial baseline behind"
+  end
+
   def with_env(vars)
     previous = vars.keys.to_h { |k| [k, ENV[k]] }
     vars.each { |k, v| ENV[k] = v }

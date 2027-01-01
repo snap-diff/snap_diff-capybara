@@ -14,6 +14,9 @@ module SnapDiff
   # Compare two images and determine if they are equal, different, or within some comparison
   # range considering color values and difference area size.
   module Drivers
+    @registry = {}
+    @registry_mutex = Mutex.new
+
     def self.for(driver_options = {})
       driver_option = driver_options.is_a?(Hash) ? driver_options.fetch(:driver, :chunky_png) : driver_options
       return driver_option unless driver_option.is_a?(Symbol)
@@ -38,7 +41,18 @@ module SnapDiff
     # warning below stays a signal about USER code -- a gem that warns at
     # itself teaches people to ignore its warnings.
     def self.registry
-      @registry ||= {}
+      @registry
+    end
+
+    # @api private
+    #
+    # Resolve (and cache) the class for +driver+. The check-and-fill is one
+    # critical section: the first comparison of a process can arrive from
+    # several threads at once (MRI releases the GVL for the +require+, and
+    # JRuby defaults to parallel threads), and an unguarded `hash[key] ||=`
+    # runs the block twice instead of caching once.
+    def self.fetch_class(driver)
+      @registry_mutex.synchronize { @registry[driver] ||= yield }
     end
 
     # Canonical driver-class cache (ADR-008 step 5b, ex

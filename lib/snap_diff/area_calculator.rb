@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "snap_diff/errors"
 require "snap_diff/region"
 
 module SnapDiff
@@ -14,7 +15,16 @@ module SnapDiff
       return @_calculated_crop = nil unless @crop_coordinates
 
       # TODO: Move out from this class, this should be done on before screenshot and should not depend on Browser
-      @crop_coordinates = BrowserHelpers.bounds_for_css(@crop_coordinates).first if @crop_coordinates.is_a?(String)
+      if @crop_coordinates.is_a?(String)
+        selector = @crop_coordinates
+        @crop_coordinates = BrowserHelpers.bounds_for_css(selector).first
+        # Region.from_edge_coordinates(*nil) raises a bare ArgumentError deep
+        # in the region math; name the selector that matched nothing instead.
+        unless @crop_coordinates
+          raise SnapDiff::Error, "crop: selector #{selector.inspect} matched no visible element -- " \
+            "check the selector or remove crop:"
+        end
+      end
       @_calculated_crop = Region.from_edge_coordinates(*@crop_coordinates)
     end
 

@@ -66,5 +66,16 @@ class AreaCalculatorTest < ActiveSupport::TestCase
 
       assert_nil result
     end
+
+    test "#calculate_crop raises a clear error when the crop selector matches nothing" do
+      calculator = SnapDiff::AreaCalculator.new("#missing-crop", nil)
+
+      SnapDiff::BrowserHelpers.stub(:bounds_for_css, []) do
+        error = assert_raises(SnapDiff::Error) { calculator.calculate_crop }
+
+        assert_match(/"#missing-crop"/, error.message)
+        assert_match(/matched no visible element/, error.message)
+      end
+    end
   end
 end

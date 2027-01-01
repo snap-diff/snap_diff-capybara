@@ -71,7 +71,7 @@ module SnapDiff
             regions << region if region
             dimensions ||= dimensions_of(attempts_comparison)
           else
-            warn "[capybara-screenshot-diff] Some attempts was stable, but mistakenly marked as not: " \
+            warn "[snap_diff] Some attempts was stable, but mistakenly marked as not: " \
                    "#{previous_file} and #{file_name} are equal"
           end
 

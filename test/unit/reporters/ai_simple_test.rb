@@ -102,6 +102,15 @@ class AISimpleReporterTest < Minitest::Test
     assert_equal "flaky", SnapDiff::AI["homepage"][:verdict]
   end
 
+  def test_merge_state_ignores_a_non_hash_state
+    SnapDiff::AI.merge_state!(false)
+    SnapDiff::AI.merge_state!(nil)
+    SnapDiff::AI.merge_state!("garbage")
+    SnapDiff::AI.merge_state!({})
+
+    assert_empty SnapDiff::AI.results
+  end
+
   def test_backend_failure_skips_the_assertion_instead_of_raising
     reporter = build_reporter(->(name:, base:, current:, meta:) { raise "model exploded" })
 

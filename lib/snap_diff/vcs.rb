@@ -2,6 +2,7 @@
 
 require "open3"
 require_relative "os"
+require_relative "errors"
 
 module SnapDiff
   module Vcs
@@ -26,9 +27,20 @@ module SnapDiff
         tmp_path = "#{checkout_path}.tmp"
         success = system(GIT_ENV, "git", "-C", root_path, "show", "HEAD:#{vcs_file_path}", out: tmp_path, err: File::NULL)
         if success
-          system(GIT_ENV, "git", "-C", root_path, "lfs", "smudge", in: tmp_path, out: checkout_path.to_s, err: File::NULL)
+          smudged = system(GIT_ENV, "git", "-C", root_path, "lfs", "smudge", in: tmp_path, out: checkout_path.to_s, err: File::NULL)
+          File.delete(tmp_path) if File.exist?(tmp_path)
+          unless smudged
+            # Swallowing this left the baseline missing while reporting a
+            # successful checkout; the caller then recorded the screenshot as
+            # new and passed green. Name git lfs instead of misclassifying.
+            checkout_path.delete if checkout_path.exist?
+            raise SnapDiff::Error, "`git lfs smudge` failed to check out the committed baseline #{vcs_file_path} " \
+              "into #{checkout_path} -- install git-lfs and run `git lfs install`, or disable use_lfs."
+          end
+          success = smudged
+        elsif File.exist?(tmp_path)
+          File.delete(tmp_path)
         end
-        File.delete(tmp_path) if File.exist?(tmp_path)
       else
         success = system(GIT_ENV, "git", "-C", root_path, "show", "HEAD:#{vcs_file_path}", out: checkout_path.to_s, err: File::NULL)
       end

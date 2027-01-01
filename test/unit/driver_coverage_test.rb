@@ -5,12 +5,12 @@ require "support/driver_coverage"
 
 class DriverCoverageTest < ActiveSupport::TestCase
   test "#banner lists detected drivers" do
-    assert_equal "[capybara-screenshot-diff] drivers detected: chunky_png, vips",
+    assert_equal "[snap_diff] drivers detected: chunky_png, vips",
       DriverCoverage.banner(%i[chunky_png vips])
   end
 
   test "#banner calls out unavailable drivers" do
-    assert_equal "[capybara-screenshot-diff] drivers detected: chunky_png | unavailable: vips",
+    assert_equal "[snap_diff] drivers detected: chunky_png | unavailable: vips",
       DriverCoverage.banner(%i[chunky_png])
   end
 

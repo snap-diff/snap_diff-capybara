@@ -211,6 +211,23 @@ class ImageCompareRefactorTest < ActiveSupport::TestCase
     assert_equal 0, region_scan_calls, "find_difference_region should not run when no tolerance options are configured"
   end
 
+  # config.default_options carries every threshold key on EVERY comparison,
+  # nil for anyone who never set one. The quick path checked key presence,
+  # so normal ScreenshotMatcher/SnapDiff.compare callers never took it.
+  test "#quick_equal? skips the expensive region scan when threshold keys are present but nil" do
+    comparison = make_comparison(:a, :b, tolerance: nil, color_distance_limit: nil,
+      shift_distance_limit: nil, area_size_limit: nil)
+    region_scan_calls = 0
+    comparison.driver.define_singleton_method(:find_difference_region) do |*args|
+      region_scan_calls += 1
+      TestDoubles::TestDifference.new(true)
+    end
+
+    comparison.quick_equal?
+
+    assert_equal 0, region_scan_calls, "nil thresholds must still take the quick path"
+  end
+
   # Test #different? method
   test "#different? returns false when comparing identical images" do
     comparison = make_comparison(:a, :a)

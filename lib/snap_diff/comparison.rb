@@ -43,6 +43,12 @@ module SnapDiff
 
     TOLERABLE_OPTIONS = [:tolerance, :color_distance_limit, :shift_distance_limit, :area_size_limit].freeze
 
+    # Everything that can make two pixel-different images compare equal.
+    # The quick path skips driver analysis, so it is off-limits while any of
+    # these is configured: a skip_area mask or perceptual threshold changes
+    # the verdict just as much as a tolerance does.
+    QUICK_PATH_BLOCKING_OPTIONS = (TOLERABLE_OPTIONS + [:skip_area, :perceptual_threshold]).freeze
+
     # The documented libvips tolerance default: 0.1% of the pixels may
     # differ (docs/configuration.md). It follows the backend that actually
     # runs the comparison, which is why it is applied to the FINAL options
@@ -104,7 +110,14 @@ module SnapDiff
       end
       @driver = Drivers.for(@driver_options)
       @driver_options = with_default_tolerance(@driver_options)
-      @without_tolerable_options = (driver_options.keys & TOLERABLE_OPTIONS).empty?
+      # Values, not key presence: config.default_options carries every
+      # threshold key on EVERY comparison, nil unless configured (a vips
+      # backend gets the 0.001 tolerance floor in with_default_tolerance).
+      # Mask and perceptual options change equality too, so they block the
+      # quick path as well. Checking keys made this always false for normal
+      # entry points and silently defeated the quick path documented above.
+      quick_path_blockers = @driver_options.slice(*QUICK_PATH_BLOCKING_OPTIONS).values
+      @quick_path_eligible = quick_path_blockers.all? { |value| value.nil? || (value.respond_to?(:empty?) && value.empty?) }
     end
 
     # Performs a quick comparison of two image files.
@@ -176,8 +189,8 @@ module SnapDiff
       options.merge(tolerance: VIPS_DEFAULT_TOLERANCE).freeze
     end
 
-    def without_tolerable_options?
-      @without_tolerable_options
+    def quick_path_eligible?
+      @quick_path_eligible
     end
 
     def load_images_and_build_comparison(base_path, new_path, options)
@@ -233,7 +246,7 @@ module SnapDiff
       end
 
       # Handle early return for non-tolerable options
-      if quick_mode && without_tolerable_options?
+      if quick_mode && quick_path_eligible?
         return [false, nil]
       end
 

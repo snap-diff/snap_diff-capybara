@@ -107,7 +107,8 @@ module SnapDiff
       end
 
       def merge_state!(state)
-        Array(state.is_a?(Hash) && state["results"]).each { |r| record_result(r.transform_keys(&:to_sym)) }
+        results = state.is_a?(Hash) ? state["results"] : nil
+        Array(results).each { |r| record_result(r.transform_keys(&:to_sym)) }
       end
     end
   end

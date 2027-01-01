@@ -52,7 +52,7 @@ module SnapDiff
 
     def warn_about_skipped_median_filter(path)
       warn(
-        "[capybara-screenshot-diff] Median filter has been skipped for #{path} " \
+        "[snap_diff] Median filter has been skipped for #{path} " \
         "because it is not supported by #{driver.class}"
       )
     end
