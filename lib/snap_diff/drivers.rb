@@ -71,7 +71,7 @@ module SnapDiff
       result
     end
 
-    # Canonical home of the detected-drivers list (3.0 readiness: it used
+    # Canonical home of the detected-drivers list (2.1 readiness: it used
     # to live only on Capybara::Screenshot::Diff::AVAILABLE_DRIVERS, so
     # `require "snap_diff/drivers"` alone left .available raising
     # NameError). Detection runs HERE, at this file's load, and the legacy

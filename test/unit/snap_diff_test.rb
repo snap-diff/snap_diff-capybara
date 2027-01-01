@@ -85,7 +85,7 @@ class SnapDiffTest < ActiveSupport::TestCase
 
   # The acyclicity contract ("bare require never loads the umbrella") is in
   # test/legacy/legacy_forwarders_test.rb: its subject is the v1 umbrella
-  # file, and once 3.0 deletes lib/capybara_screenshot_diff.rb the
+  # file, and once 2.1 deletes lib/capybara_screenshot_diff.rb the
   # $LOADED_FEATURES grep is empty by construction, so the guard could never
   # fail again.
 

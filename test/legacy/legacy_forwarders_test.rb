@@ -86,7 +86,7 @@ class LegacyForwardersTest < ActiveSupport::TestCase
   # absent from $LOADED_FEATURES.
   #
   # Lives here rather than in snap_diff_test: its subject is the v1
-  # umbrella, and once 3.0 deletes that file the grep below is empty by
+  # umbrella, and once 2.1 deletes that file the grep below is empty by
   # construction and the guard can never fail again.
   test "bare require \"snap_diff\" never loads the umbrella capybara_screenshot_diff" do
     script = <<~RUBY

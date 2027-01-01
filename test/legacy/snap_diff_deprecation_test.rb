@@ -143,7 +143,7 @@ class SnapDiffDeprecationTest < ActiveSupport::TestCase
   # classes, VERSION) never reach const_missing. Exercising all 14 legacy
   # APIs a real setup file touches under -w produced ZERO warnings, so a 2.x
   # app was completely silent right up to the bare NameError it would get on
-  # 3.0. {MIGRATION_NOTICE} is the one line that closes that gap; these
+  # 2.1. {MIGRATION_NOTICE} is the one line that closes that gap; these
   # probes run in subprocesses because "once per process" is the contract.
 
   NOTICE_MARKER = "shown once per process"
