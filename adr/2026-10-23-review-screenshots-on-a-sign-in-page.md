@@ -10,7 +10,9 @@ informed: snap_diff-capybara contributors
 
 ## Context and Problem Statement
 
-snap_diff-capybara keeps baselines as files committed in git: a test compares a capture against `git show HEAD:<path>`, so accepting a changed screenshot means committing the new capture at the baseline path. On a failing pull-request run the gem already writes `snap_diff_report.html` and `snap_diff_manifest.json` (each changed or new screenshot with its git-root path, its file in the report directory and its SHA-256), and the `upload-screenshots` action uploads them and comments on the PR. What is missing is a way for a reviewer to accept or reject screenshots without checking out the branch.
+snap_diff-capybara keeps baselines as files committed in git: a test compares a capture against `git show HEAD:<path>`, so accepting a changed screenshot means committing the new capture at the baseline path. On a failing pull-request run the gem writes `snap_diff_report.html`, and PR #318 adds `snap_diff_manifest.json` (each changed or new screenshot with its git-root path and its file in the report directory). The `upload-screenshots` action uploads the report and comments on the PR. A `sha256` field for each manifest entry is future work, not part of #318. What is missing is a way for a reviewer to accept or reject screenshots without checking out the branch.
+
+The pitch, with the user journey, the setup journey and the fat-marker sketches, is in [discussion #316](https://github.com/snap-diff/snap_diff-capybara/discussions/316).
 
 Three approaches were built and rejected by the maintainer:
 
@@ -63,7 +65,7 @@ The flow:
 - Good, because a user token can never exceed the reviewer's own permissions, so read-only collaborators cannot commit and each commit carries the reviewer's identity.
 - Good, because each company holds its own App secret; the gem maintainers run no service and see no private code.
 - Good, because the review page's proven safeguards carry over (link-id cross-check, PNG/WebP magic bytes, no `.git*` paths, size caps, lease-style ref update, CSP with script hash, refusal to run framed or opened by another window).
-- Good, because it deletes the comment/issue bot and the report's review controls (~900 lines on this branch).
+- Good, because it deletes the comment/issue bot and the report's review controls (~900 lines that exist only on branch `feat/review-page`, PR #313, not on master).
 - Bad, because each adopter needs a free Cloudflare account and must create and install a GitHub App (automated by the setup ADR, but an org owner must approve the install for org repositories).
 - Bad, because one unproven assumption remains until the spike: that a GitHub App user token can download artifacts, push so CI re-runs, and work under SAML single sign-on.
 - Neutral, because the HTML report goes back to read-only with one "Review & accept →" link.
@@ -75,8 +77,8 @@ The flow:
   - `lib/snap_diff/review/index.html` — revive from commit `f797a96`; replace the token field with "Sign in with GitHub" (PKCE redirect, `POST /token`); take `owner/repo/pull/run` from the URL fragment; apply the design in the pitch (`A`/`R`/`J`/`K`/`U`, Space flip, auto-advance, Accept remaining, the state copy table); recompute the CSP script hash.
   - `worker/` (new) — `worker/index.js` (one `POST /token` route, ~20 lines: forwards `code` and `code_verifier` plus the `GITHUB_CLIENT_SECRET` binding to GitHub, returns JSON) and `worker/wrangler.toml` serving `lib/snap_diff/review/` as static assets.
   - `.github/actions/upload-screenshots/action.yml` — new `review-url` input; when set and the PR is from this repository, the PR comment and job summary carry `Review N screenshots →` linking to `<review-url>/#/<repo>/pull/<n>?run=<run_id>`; remove the "To accept: …" hint.
-  - `lib/snap_diff/reporters/html.rb`, `lib/snap_diff/reporters/templates/report.html.erb` — remove the review controls, `report_data`/`review` and the issue-URL builder; keep the manifest (with `sha256`); add one header link when `review-url` is known.
-  - Delete `.github/actions/accept-screenshots/`, `.github/workflows/snap-diff-accept.yml`, `test/unit/accept_screenshots_test.rb`, `test/integration/review_controls_test.rb`.
+  - `lib/snap_diff/reporters/html.rb`, `lib/snap_diff/reporters/templates/report.html.erb` — remove the review controls, `report_data`/`review` and the issue-URL builder; keep the manifest, and add a `sha256` field per entry as future work; add one header link when `review-url` is known.
+  - Delete `.github/actions/accept-screenshots/`, `.github/workflows/snap-diff-accept.yml`, `test/unit/accept_screenshots_test.rb`, `test/integration/review_controls_test.rb`. These four paths exist only on branch `feat/review-page` (PR #313), not on master.
   - `docs/ci-integration.md`, `CHANGELOG.md` — replace the comment/issue flow section with the review page section.
 - **Dependencies**: none in the gem. The Worker uses only the Workers runtime; `wrangler` is run via `npx`.
 - **Patterns to follow**: the earlier page's security model and its tests (`test/integration/review_page_test.rb`, `test/unit/review_page_csp_test.rb`, `test/support/fake_github_api.rb` at `f797a96`), extended with a fake `/token` endpoint; one inline script under a CSP `sha256` hash; DOM built with `textContent` only.
@@ -90,7 +92,7 @@ The flow:
 - [ ] Browser tests cover: sign-in redirect and `/token` exchange (fake), accept-then-commit (blob bytes equal the artifact's, ref updated without force, one PR comment naming accepted and rejected files), a moved branch refused, a malicious manifest refused, an expired artifact message.
 - [ ] `test/unit/review_page_csp_test.rb` passes with the recomputed hash.
 - [ ] No `localStorage`, `sessionStorage` token writes or cookies in `lib/snap_diff/review/index.html` (decisions may use `sessionStorage`).
-- [ ] `.github/actions/accept-screenshots/` and `.github/workflows/snap-diff-accept.yml` no longer exist; `rake test:unit` and `actionlint` pass.
+- [ ] `.github/actions/accept-screenshots/` and `.github/workflows/snap-diff-accept.yml` no longer exist (they exist only on `feat/review-page`, not on master); `rake test:unit` and `actionlint` pass.
 - [ ] End to end on a private repository: a failing PR's comment links to the page; after sign-in and Commit, the committed files' SHA-256 equal the artifact's, CI re-runs, and the rejected files are listed on the PR.
 
 ## Pros and Cons of the Options
@@ -106,7 +108,7 @@ Built and proven on PR #314 (commits `7c8de1f`…`f797a96`).
 
 ### PR comment or prefilled issue carried out by an Actions bot
 
-Built on this branch (commits `d19dbf8`…`5d38a7e`), with a permission-API gate, run-to-PR binding, per-file hash binding and a lease push.
+Built on branch `feat/review-page` (PR #313; commits `d19dbf8`…`5d38a7e`), with a permission-API gate, run-to-PR binding, per-file hash binding and a lease push.
 
 - Good, because no token and no infrastructure; the repository's `GITHUB_TOKEN` does the write.
 - Bad, because the reviewer copies and pastes a command, or goes through a separate issue page ("too complicated").
@@ -141,7 +143,7 @@ Built on this branch (commits `d19dbf8`…`5d38a7e`), with a permission-API gate
 
 ## More Information
 
-- Shape Up pitch with the fat-marker sketches: discussion #316 (https://github.com/snap-diff/snap_diff-capybara/discussions/316). Earlier approaches and their proof are on branch `feat/review-page` (#313); the end-to-end run is #314.
+- [Shape Up pitch with the fat-marker sketches](https://github.com/snap-diff/snap_diff-capybara/discussions/316) (discussion #316). Earlier approaches and their proof are on branch `feat/review-page` (#313); the end-to-end run is #314.
 - Related: [Ship review setup as a gem executable](2026-10-23-ship-review-setup-as-a-gem-executable.md).
 - Out of scope (no-gos): fork PRs, GitHub Enterprise Server, mobile layouts, a shared hosted instance.
 - Revisit if: the spike fails for SAML organisations; GitHub ships CORS on its OAuth endpoints (the Worker could then go); or adopters ask for a shared instance for public repositories only.
