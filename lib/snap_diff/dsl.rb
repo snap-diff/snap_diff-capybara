@@ -55,7 +55,7 @@ module SnapDiff
     #   Whether to validate the screenshot immediately or delay validation.
     # @option options [Array<Integer>] :crop [left, top, right, bottom] Edge coordinates to crop the screenshot to.
     # @option options [Array<Array<Integer>>] :skip_area Array of [left, top, right, bottom] edge coordinates to ignore.
-    # @option options [Numeric] :tolerance (0.001 for :vips driver) Color tolerance for comparison.
+    # @option options [Numeric] :tolerance (0.001 when the effective driver is vips, `:auto` included) Color tolerance for comparison.
     #   Represents the maximum allowed ratio of different pixels (0.0-1.0 scale).
     # @option options [Numeric] :color_distance_limit Maximum allowed color distance between pixels.
     #   Uses Euclidean RGBA distance (0-510 scale). Mutually exclusive with :perceptual_threshold.

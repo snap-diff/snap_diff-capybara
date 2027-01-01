@@ -99,6 +99,13 @@ class ConfigDefaultTimingTest < ActiveSupport::TestCase
     check("default_options[:wait] follows Capybara.default_max_wait_time set after require",
       42.5, SnapDiff.config.default_options[:wait])
 
+    # The documented vips tolerance default is derived, not stored: with the
+    # shipped `driver: :auto` and no tolerance set, default_options carries
+    # the 0.001 floor whenever :auto resolves to vips (SNAP2-01).
+    check("default_options[:tolerance] follows the resolved :auto driver",
+      SnapDiff::Drivers::AVAILABLE_DRIVERS.first == :vips ? 0.001 : nil,
+      SnapDiff.config.default_options[:tolerance])
+
     # fail_if_new is live too: CI appearing after the require is seen.
     ENV["CI"] = "1"
     check("fail_if_new follows ENV['CI'] set after require", true, SnapDiff.config.fail_if_new)

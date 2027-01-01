@@ -15,6 +15,9 @@ require "pathname"
 require "snap_diff/removal"
 require "snap_diff/screenshoter"
 require "snap_diff/snap_manager"
+# For AVAILABLE_DRIVERS, the list `driver: :auto` resolves against (the
+# documented vips tolerance floor has to answer for :auto too).
+require "snap_diff/drivers"
 
 module SnapDiff
   # Flat consolidation of every legacy +Capybara::Screenshot+ /
@@ -294,12 +297,21 @@ module SnapDiff
         shift_distance_limit: shift_distance_limit,
         skip_area: skip_area,
         stability_time_limit: stability_time_limit,
-        tolerance: tolerance || ((driver == :vips) ? 0.001 : nil),
+        tolerance: tolerance || ((effective_driver == :vips) ? 0.001 : nil),
         # Deliberately LIVE (pinned by config_default_timing_test.rb):
         # read at call time, never frozen into storage.
         wait: Capybara.default_max_wait_time
       }
     end
+
+    # The tolerance floor is a VIPS default, not a `driver: :vips` default:
+    # the shipped `driver: :auto` resolves to the first available backend
+    # (VIPS whenever ruby-vips is loadable), so it has to answer the same
+    # way or the default setup compares with no tolerance at all.
+    def effective_driver
+      (driver == :auto) ? Drivers::AVAILABLE_DRIVERS.first : driver
+    end
+    private :effective_driver
   end
 
   # Instantiated eagerly so the require-time defaults above are evaluated
