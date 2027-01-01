@@ -22,7 +22,9 @@ module SnapDiff
     # the attempt pairs it showed up in. `pairs == total` means it changed
     # EVERY time -- an animation, and `skip_area` is the fix. Fewer means the
     # page was still rendering there, and masking would hide a real change.
-    Area = Struct.new(:region, :pairs)
+    # `dimensions` is the canvas its coordinates were measured on: two
+    # captures of different sizes share no coordinate space.
+    Area = Struct.new(:region, :pairs, :dimensions)
 
     def initialize(snapshot, comparison_options, stability_options = {})
       @snapshot = snapshot
@@ -35,12 +37,12 @@ module SnapDiff
       # reader wants oldest-first regardless of what the glob hands back.
       attempts_screenshot_paths = @snapshot.find_attempts_paths.sort
 
-      areas, dimensions, notes = annotate_attempts(attempts_screenshot_paths)
+      areas, notes, skipped_pairs = annotate_attempts(attempts_screenshot_paths)
 
       [
         "Could not get stable screenshot for '#{@snapshot.full_name}' within #{@wait}s " \
           "(#{attempts_screenshot_paths.size} attempts).",
-        *diagnosis_lines(areas, dimensions),
+        *diagnosis_lines(areas, skipped_pairs),
         *notes,
         *attempts_screenshot_paths
       ].join("\n")
@@ -55,13 +57,13 @@ module SnapDiff
     # Annotates each attempt with its diff against the next one -- and keeps
     # the regions, which is the whole point of #271.
     #
-    # @return [Array(Array<Area>, Array(Integer, Integer), Array<String>)] the
-    #   clustered changed areas, the [width, height] of the measured pairs,
-    #   and the notes pairs that could not be measured add to the report.
+    # @return [Array(Array<Area>, Array<String>, Integer)] the clustered
+    #   changed areas, the notes pairs that could not be measured add to the
+    #   report, and how many pairs could not be measured.
     def annotate_attempts(attempts_screenshot_paths)
-      regions = []
-      dimensions = nil
+      measured = []
       notes = []
+      skipped_pairs = 0
       previous_file = nil
 
       attempts_screenshot_paths.reverse_each do |file_name|
@@ -72,16 +74,14 @@ module SnapDiff
             if attempts_comparison.different?
               if attempts_comparison.dimensions_changed?
                 notes << dimension_change_line(attempts_comparison, previous_file, file_name)
+                skipped_pairs += 1
               elsif attempts_comparison.difference.failed_by
                 notes << failed_comparison_line(attempts_comparison, previous_file, file_name)
+                skipped_pairs += 1
               else
                 move_annotated_base_image(attempts_comparison, previous_file)
                 region = attempts_comparison.difference.region
-                regions << region if region
-                # Only a pair that was actually measured can name the canvas
-                # its region was found on: a dimension change would report
-                # every other pair's share of the wrong image.
-                dimensions ||= dimensions_of(attempts_comparison)
+                measured << [region, dimensions_of(attempts_comparison)] if region
               end
             else
               warn "[snap_diff] Some attempts was stable, but mistakenly marked as not: " \
@@ -91,17 +91,28 @@ module SnapDiff
             FileUtils.rm(attempts_comparison.reporter.annotated_image_path, force: true)
           else
             notes << "  Skipped a pair: #{File.basename(previous_file)} is missing"
+            skipped_pairs += 1
           end
         end
 
         previous_file = file_name
       end
 
-      # Worst offender first: the area that changed in the most pairs is the
-      # one to act on, and a stable order keeps the message diffable.
-      areas = cluster(regions).sort_by { |area| [-area.pairs, -area.region.size] }
+      [cluster_by_canvas(measured), notes, skipped_pairs]
+    end
 
-      [areas, dimensions, notes]
+    # Worst offender first: the area that changed in the most pairs is the
+    # one to act on, and a stable order keeps the message diffable. Clustered
+    # per canvas: coordinates taken from an 80x80 capture say nothing about
+    # where they sit on a 100x100 one, and a share of the wrong image is worse
+    # than no area line at all.
+    def cluster_by_canvas(measured)
+      measured
+        .group_by { |_region, dimensions| dimensions }
+        .flat_map do |dimensions, pairs|
+          cluster(pairs.map(&:first)).each { |area| area.dimensions = dimensions }
+        end
+        .sort_by { |area| [-area.pairs, -area.region.size] }
     end
 
     # Images of different sizes are never annotated (Reporters::Default
@@ -153,17 +164,25 @@ module SnapDiff
       )
     end
 
-    def diagnosis_lines(areas, dimensions)
-      return [] if areas.empty? || dimensions.nil?
+    def diagnosis_lines(areas, skipped_pairs)
+      return [] if areas.empty?
 
-      total_pairs = areas.sum(&:pairs)
+      total_pairs = areas.sum(&:pairs) + skipped_pairs
+      lines = [
+        "  The page kept changing in #{count(areas.size, "area")}, over #{count(total_pairs, "attempt pair")}:",
+        *areas.map { |area| "    #{area_line(area, total_pairs)}" }
+      ]
       # An area that changed in EVERY pair is animating. One that did not is
-      # the page still rendering -- masking it would hide a real change.
+      # the page still rendering -- masking it would hide a real change. Both
+      # verdicts assume every pair could have shown the area; a pair that was
+      # never measured (a resize, a vanished capture) could not, and masking
+      # would not settle it either. Keep the measurements, withhold the advice.
+      return lines if skipped_pairs.positive?
+
       animating, settling = areas.partition { |area| area.pairs == total_pairs }
 
       [
-        "  The page kept changing in #{count(areas.size, "area")}, over #{count(total_pairs, "attempt pair")}:",
-        *areas.map { |area| "    #{area_line(area, total_pairs, dimensions)}" },
+        *lines,
         *animating_lines(animating),
         *settling_lines(settling, animating)
       ]
@@ -187,8 +206,8 @@ module SnapDiff
         "(#{File.basename(previous_file)} => #{File.basename(file_name)})"
     end
 
-    def area_line(area, total_pairs, dimensions)
-      width, height = dimensions
+    def area_line(area, total_pairs)
+      width, height = area.dimensions
       share = area.region.size.to_f / (width * height)
 
       "#{area.region.to_edge_coordinates.to_json} (left,top,right,bottom edges) " \

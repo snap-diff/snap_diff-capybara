@@ -233,9 +233,31 @@ module SnapDiff
 
       message = AttemptsReporter.new(snap, {driver: :chunky_png}, {wait: 2}).generate
 
-      assert_match(/The page kept changing in 1 area, over 1 attempt pair/, message)
-      assert_match(/of the 80x80 image/, message)
+      assert_match(/The page kept changing in 1 area, over 2 attempt pairs/, message)
+      assert_match(/of the 80x80 image, changed in 1 of 2 pairs/, message)
       assert_no_match(/100x100 image/, message)
+      assert_match(/Dimensions have changed between attempts: 100x100 => 80x80/, message)
+      # The resize is not a pair the measured area changed in, so "every pair"
+      # -- and the mask that follows from it -- would be a false promise.
+      assert_no_match(/Always the same area/, message)
+      assert_no_match(/skip_area: \[/, message)
+    end
+
+    # Two resizes apart: each measured pair has its own canvas, and a share of
+    # the image has to be taken against the one its coordinates came from.
+    test "#generate reports each canvas's areas against that canvas's size" do
+      snap = painted_attempts_snapshot("two_canvases", [
+        [80, 80, {[10, 10, 30, 30] => "#ff0000"}],
+        [80, 80, {[10, 10, 30, 30] => "#00ff00"}],
+        [100, 100, {[10, 10, 30, 30] => "#0000ff"}],
+        [100, 100, {[10, 10, 30, 30] => "#ffff00"}]
+      ])
+
+      message = AttemptsReporter.new(snap, {driver: :chunky_png}, {wait: 2}).generate
+
+      assert_match(/The page kept changing in 2 areas, over 3 attempt pairs/, message)
+      assert_match(/of the 80x80 image, changed in 1 of 3 pairs/, message)
+      assert_match(/of the 100x100 image, changed in 1 of 3 pairs/, message)
       assert_match(/Dimensions have changed between attempts: 100x100 => 80x80/, message)
     end
 
