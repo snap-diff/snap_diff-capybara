@@ -13,6 +13,8 @@ on:
       - '.github/workflows/**'
       - '.github/actions/**'
       - 'Gemfile*'
+      - 'README.md'
+      - 'docs/**'
       - '!bin/**'
   pull_request:
     types: [ opened, synchronize, reopened, labeled ]
@@ -24,6 +26,8 @@ on:
       - '.github/workflows/**'
       - '.github/actions/**'
       - 'Gemfile*'
+      - 'README.md'
+      - 'docs/**'
       - '!bin/**'
   schedule:
     # Weekly full-matrix drift check on master, quiet slot.
