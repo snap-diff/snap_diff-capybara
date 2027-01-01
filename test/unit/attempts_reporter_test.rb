@@ -203,6 +203,95 @@ module SnapDiff
       assert_match(/%/, message)
     end
 
+    # Images of different sizes are never annotated, so there is no annotated
+    # baseline to move: the move used to raise Errno::ENOENT, which replaced
+    # the real diagnostic (a dimension change between attempts) with an error
+    # about the report itself.
+    test "#generate reports a dimension change between attempts instead of raising ENOENT" do
+      snap = sized_attempt_snapshot("resized", [[80, 80], [80, 60]])
+
+      message = AttemptsReporter.new(snap, {driver: :chunky_png}, {wait: 2}).generate
+
+      assert_match(/Could not get stable screenshot for 'resized' within 2s \(2 attempts\)/, message)
+      assert_match(/Dimensions have changed between attempts: 80x60 => 80x80/, message)
+      assert_match(/\(resized\.attempt_01\.png => resized\.attempt_00\.png\)/, message)
+      snap.find_attempts_paths.each do |attempt_path|
+        assert_includes message, attempt_path.to_s
+      end
+    end
+
+    # The resize is the newest pair, so it is seen before the pixel pair that
+    # actually produced a region. A dimension-change result has no region of
+    # its own to measure, and its canvas must not become the one every other
+    # pair's share is computed against.
+    test "#generate measures a region on the canvas of the pair that produced it" do
+      snap = painted_attempts_snapshot("mixed_sizes", [
+        [80, 80, {[10, 10, 30, 30] => "#ff0000"}],
+        [80, 80, {[10, 10, 30, 30] => "#00ff00"}],
+        [100, 100, {[10, 10, 30, 30] => "#0000ff"}]
+      ])
+
+      message = AttemptsReporter.new(snap, {driver: :chunky_png}, {wait: 2}).generate
+
+      assert_match(/The page kept changing in 1 area, over 2 attempt pairs/, message)
+      assert_match(/of the 80x80 image, changed in 1 of 2 pairs/, message)
+      assert_no_match(/100x100 image/, message)
+      assert_match(/Dimensions have changed between attempts: 100x100 => 80x80/, message)
+      # The resize is not a pair the measured area changed in, so "every pair"
+      # -- and the mask that follows from it -- would be a false promise.
+      assert_no_match(/Always the same area/, message)
+      assert_no_match(/skip_area: \[/, message)
+    end
+
+    # Two resizes apart: each measured pair has its own canvas, and a share of
+    # the image has to be taken against the one its coordinates came from.
+    test "#generate reports each canvas's areas against that canvas's size" do
+      snap = painted_attempts_snapshot("two_canvases", [
+        [80, 80, {[10, 10, 30, 30] => "#ff0000"}],
+        [80, 80, {[10, 10, 30, 30] => "#00ff00"}],
+        [100, 100, {[10, 10, 30, 30] => "#0000ff"}],
+        [100, 100, {[10, 10, 30, 30] => "#ffff00"}]
+      ])
+
+      message = AttemptsReporter.new(snap, {driver: :chunky_png}, {wait: 2}).generate
+
+      assert_match(/The page kept changing in 2 areas, over 3 attempt pairs/, message)
+      assert_match(/of the 80x80 image, changed in 1 of 3 pairs/, message)
+      assert_match(/of the 100x100 image, changed in 1 of 3 pairs/, message)
+      assert_match(/Dimensions have changed between attempts: 100x100 => 80x80/, message)
+    end
+
+    # A capture that is gone by the time its pair is compared is the reason
+    # the comparison failed, and the report is the only place that can say so.
+    test "#generate names the comparison that failed on a vanished capture" do
+      snap = attempt_snapshot("vanished_capture", %i[a b])
+      reporter_class = Class.new(AttemptsReporter) do
+        def build_comparison_for(attempt_path, previous_attempt_path)
+          comparison = super
+          FileUtils.rm_f(previous_attempt_path)
+          comparison
+        end
+      end
+
+      message = reporter_class.new(snap, {driver: :chunky_png}, {wait: 2}).generate
+
+      assert_match(/Cannot compare, missing: baseline .*vanished_capture\.attempt_01\.png/, message)
+      assert_match(/\(vanished_capture\.attempt_01\.png => vanished_capture\.attempt_00\.png\)/, message)
+    end
+
+    test "#generate notes an attempt that is missing when its pair comes up" do
+      snap = @manager.snapshot("missing_attempt")
+      attempt_path = snap.next_attempt_path!
+      FileUtils.mkdir_p(attempt_path.dirname)
+      ChunkyPNG::Image.new(80, 80, ChunkyPNG::Color::WHITE).save(attempt_path.to_s)
+      vanished_path = snap.next_attempt_path!
+      File.symlink(vanished_path.sub_ext(".gone.png").to_s, vanished_path)
+
+      message = AttemptsReporter.new(snap, {driver: :chunky_png}, {wait: 2}).generate
+
+      assert_match(/Skipped a pair: missing_attempt\.attempt_01\.png is missing/, message)
+    end
+
     private
 
     # Builds a snapshot with one attempt file per fixture, oldest first.
@@ -216,15 +305,32 @@ module SnapDiff
       end
     end
 
+    # Builds a snapshot whose attempts are plain white images of the given
+    # [width, height] sizes, oldest first.
+    def sized_attempt_snapshot(name, sizes)
+      @manager.snapshot(name).tap do |snap|
+        sizes.each do |width, height|
+          attempt_path = snap.next_attempt_path!
+          FileUtils.mkdir_p(attempt_path.dirname)
+          ChunkyPNG::Image.new(width, height, ChunkyPNG::Color::WHITE).save(attempt_path.to_s)
+        end
+      end
+    end
+
     # Builds a snapshot whose attempts are 80x80 white images with the given
     # rectangles painted on. One entry per attempt, oldest first; rectangles
     # are {[left, top, right, bottom] => "#rrggbb"}.
     def painted_attempt_snapshot(name, rectangles_per_attempt)
+      painted_attempts_snapshot(name, rectangles_per_attempt.map { |rectangles| [80, 80, rectangles] })
+    end
+
+    # The same, with a canvas size per attempt: [width, height, rectangles].
+    def painted_attempts_snapshot(name, specs)
       @manager.snapshot(name).tap do |snap|
-        rectangles_per_attempt.each do |rectangles|
+        specs.each do |width, height, rectangles|
           attempt_path = snap.next_attempt_path!
           FileUtils.mkdir_p(attempt_path.dirname)
-          image = ChunkyPNG::Image.new(80, 80, ChunkyPNG::Color::WHITE)
+          image = ChunkyPNG::Image.new(width, height, ChunkyPNG::Color::WHITE)
           rectangles.each do |(left, top, right, bottom), color|
             image.rect(left, top, right, bottom, ChunkyPNG::Color::TRANSPARENT, ChunkyPNG::Color.from_hex(color))
           end
