@@ -453,7 +453,7 @@ class HTMLReporterTest < ActiveSupport::TestCase
 
     reporter.finalize
 
-    assert_equal reporter.entries.map { |e| e.transform_keys(&:to_s) }, report_data
+    assert_equal reporter.entries.map { |e| e.except(:accept).transform_keys(&:to_s) }, report_data
     assert_equal ["changed"], report_data.map { |e| e["status"] }
     html = @output_path.read
     assert_includes html, "<title>SnapDiff Report — 1 changed</title>"
@@ -482,7 +482,192 @@ class HTMLReporterTest < ActiveSupport::TestCase
     assert @output_path.exist?
   end
 
+  # --- snap_diff_manifest.json: what a reviewer page may accept ----------
+
+  test "the manifest names the changed capture and the baseline it replaces" do
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    assertion = build_failing_assertion("index")
+    git_root = SnapDiff.config.root
+    SnapDiff::Vcs.stub(:git_root_for, git_root.to_s) do
+      reporter.record([assertion])
+      reporter.finalize
+    end
+
+    entry = manifest.fetch("entries").sole
+    assert_equal 1, manifest.fetch("version")
+    assert_equal %w[index changed], entry.values_at("name", "status")
+    assert_equal "doc/screenshots/fail_index.png", entry["path"]
+    assert_no_match(/\.base\.png\z/, entry["path"])
+    assert_equal assertion.compare.image_path.to_s, (@output_dir / entry["file"]).realpath.to_s
+  end
+
+  test "the manifest path is relative to the git checkout root when the project is nested" do
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    path = @output_dir / "screenshots/signup.png"
+    path.dirname.mkpath
+    FileUtils.cp(File.expand_path("a.png", TEST_IMAGES_DIR), path)
+    original_root = SnapDiff.config.root
+    SnapDiff.config.root = @output_dir
+    @restore_root ||= -> { SnapDiff.config.root = original_root }
+    SnapDiff::Vcs.stub(:git_root_for, @output_dir.parent.to_s) do
+      reporter.record([SnapDiff::ScreenshotAssertion.new("signup", path: path)])
+      reporter.finalize
+    end
+
+    entry = manifest.fetch("entries").sole
+    assert_equal "#{@output_dir.basename}/screenshots/signup.png", entry["path"]
+  end
+
+  test "the manifest lists a new capture with its status" do
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    capture_new_screenshot(reporter, "signup")
+    reporter.finalize
+
+    assert_equal [{"name" => "signup", "status" => "new", "path" => "screenshots/signup.png", "file" => "screenshots/signup.png"}],
+      manifest.fetch("entries")
+    assert_predicate @output_dir / "screenshots/signup.png", :exist?
+  end
+
+  test "the manifest carries file paths when images are embedded" do
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path, embed_images: true)
+    reporter.record([build_failing_assertion("index")])
+    capture_new_screenshot(reporter, "signup")
+    reporter.finalize
+
+    manifest.fetch("entries").each do |entry|
+      assert_no_match(/^data:/, entry["file"])
+      assert_predicate @output_dir / entry["file"], :exist?
+    end
+    assert_equal 2, manifest.fetch("entries").size
+  end
+
+  test "the manifest leaves out re-recorded entries and entries with no capture on disk" do
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    reporter.record([build_rerecorded_assertion("accepted")])
+    reporter.record([SnapDiff::ScreenshotAssertion.new("gone", path: @output_dir / "screenshots/gone.png")])
+    capture_new_screenshot(reporter, "kept")
+    reporter.finalize
+
+    assert_equal ["kept"], manifest.fetch("entries").map { |e| e["name"] }
+  end
+
+  test "the report data does not carry the manifest paths" do
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    reporter.record([build_failing_assertion("index")])
+    reporter.finalize
+
+    assert_not_includes report_data.sole.keys, "accept"
+  end
+
+  test "the manifest survives the fork-parallel dump and merge" do
+    worker = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    worker.record([build_failing_assertion("index")])
+    capture_new_screenshot(worker, "signup")
+    state = JSON.parse(JSON.generate(worker.dump_state))
+
+    parent = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    parent.merge_state!(state)
+    parent.finalize
+
+    assert_equal [%w[index changed], %w[signup new]], manifest.fetch("entries").map { |e| e.values_at("name", "status") }
+    manifest.fetch("entries").each { |e| assert_predicate @output_dir / e["file"], :exist? }
+  end
+
+  test "no report means no manifest" do
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    reporter.record([build_passing_assertion("ok")])
+    reporter.finalize
+
+    assert_not (@output_dir / "snap_diff_manifest.json").exist?
+  end
+
+  test "a changed capture stays in the manifest when the report could not render it" do
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    assertion = build_failing_assertion("broken")
+    reporter.define_singleton_method(:failure_details) { |_compare| raise "boom" }
+
+    capture_io { reporter.record([assertion]) }
+    reporter.finalize
+
+    entry = manifest.fetch("entries").sole
+    assert_equal %w[broken changed], entry.values_at("name", "status")
+    assert_equal assertion.compare.image_path.to_s, (@output_dir / entry["file"]).realpath.to_s
+  end
+
+  test "a passing run removes a manifest left by an earlier run" do
+    failing = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    failing.record([build_failing_assertion("index")])
+    failing.finalize
+    assert (@output_dir / "snap_diff_manifest.json").exist?
+
+    passing = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    passing.record([build_passing_assertion("index")])
+    assert_nil passing.finalize
+
+    assert_not (@output_dir / "snap_diff_manifest.json").exist?
+  end
+
+  test "the manifest omits a capture deleted before the report is written" do
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    path = capture_new_screenshot(reporter, "vanished")
+    File.delete(path)
+
+    reporter.finalize
+
+    assert_empty manifest.fetch("entries")
+  end
+
+  test "a report named like the manifest keeps the HTML report" do
+    output = Pathname.new("#{@output_dir}/./snap_diff_manifest.json")
+    reporter = SnapDiff::Reporters::HTML.new(output_path: output)
+    reporter.record([build_failing_assertion("index")])
+    reporter.finalize
+
+    assert_includes output.read, "<!DOCTYPE html>"
+
+    passing = SnapDiff::Reporters::HTML.new(output_path: output)
+    passing.record([build_passing_assertion("index")])
+    passing.finalize
+    assert_predicate output, :exist?
+  end
+
+  test "a capture on another drive keeps an absolute report path instead of raising" do
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    raised = false
+    foreign = Pathname.new("D:/captures/signup.png").tap do |path|
+      path.define_singleton_method(:expand_path) { self }
+      path.define_singleton_method(:relative_path_from) do |_base|
+        raised = true
+        raise ArgumentError, "different prefix"
+      end
+    end
+
+    assert_equal "D:/captures/signup.png", reporter.send(:report_relative, foreign)
+    assert raised, "expected the cross-drive relative_path_from to be attempted"
+  end
+
+  test "the manifest commit path resolves a symlinked project root" do
+    project = @output_dir / "project"
+    (project / "screenshots").mkpath
+    capture = project / "screenshots/signup.png"
+    FileUtils.cp(File.expand_path("a.png", TEST_IMAGES_DIR), capture)
+    link = @output_dir / "link"
+    File.symlink(project, link)
+    original_root = SnapDiff.config.root
+    SnapDiff.config.root = link
+    @restore_root ||= -> { SnapDiff.config.root = original_root }
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+
+    SnapDiff::Vcs.stub(:git_root_for, project.realpath.to_s) do
+      assert_equal "screenshots/signup.png", reporter.send(:repo_path, link / "screenshots/signup.png")
+    end
+  end
+
   private
+
+  def manifest
+    JSON.parse((@output_dir / "snap_diff_manifest.json").read)
+  end
 
   # A capture under a project rooted at @output_dir, tallied the way
   # ScreenshotMatcher tallies it. The root is pinned for the rest of the
