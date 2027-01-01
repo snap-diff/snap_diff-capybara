@@ -42,7 +42,7 @@ module SnapDiff
         Removal.warn_once(:chunky_png, CHUNKY_PNG_REMOVED)
       end
 
-      Drivers.registry[driver] ||=
+      Drivers.fetch_class(driver) do
         case driver
         when :chunky_png
           require "snap_diff/drivers/chunky_png_driver"
@@ -53,6 +53,7 @@ module SnapDiff
         else
           fail "Wrong adapter #{driver.inspect}. Available adapters: #{Drivers::AVAILABLE_DRIVERS.inspect}"
         end
+      end
     end
   end
 end

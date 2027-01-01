@@ -89,6 +89,49 @@ class RegistryConcurrencyTest < ActiveSupport::TestCase
     assert_empty SnapDiff.session.new_screenshots
   end
 
+  test "Drivers.fetch_class resolves a driver class once across concurrent callers" do
+    driver = :"concurrency_probe_#{Time.now.nsec}"
+    calls = 0
+    calls_lock = Mutex.new
+
+    results = 8.times.map do
+      Thread.new do
+        SnapDiff::Drivers.fetch_class(driver) do
+          calls_lock.synchronize { calls += 1 }
+          sleep 0.01 # stand in for the require, which releases the GVL
+          :probe_class
+        end
+      end
+    end.map(&:value)
+
+    assert_equal [:probe_class] * 8, results
+    assert_equal 1, calls, "concurrent first resolutions must run the block once"
+  ensure
+    SnapDiff::Drivers.registry.delete(driver)
+  end
+
+  test "Drivers.fetch_class keeps a legacy registration written while resolution was in progress" do
+    driver = :"legacy_probe_#{Time.now.nsec}"
+    entered = Queue.new
+    release = Queue.new
+    resolver = Thread.new do
+      SnapDiff::Drivers.fetch_class(driver) do
+        entered << true
+        release.pop
+        :built_in
+      end
+    end
+
+    entered.pop
+    SnapDiff::Drivers.registry[driver] = :custom
+    release << true
+
+    assert_equal :custom, resolver.value
+    assert_equal :custom, SnapDiff::Drivers.registry[driver]
+  ensure
+    SnapDiff::Drivers.registry.delete(driver)
+  end
+
   test "a failing assertion in one thread does not fail verify in another" do
     failing_compare = Struct.new(:name) {
       def different? = true
