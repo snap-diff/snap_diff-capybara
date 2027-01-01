@@ -34,8 +34,17 @@ class GemspecPackagingTest < ActiveSupport::TestCase
   end
 
   test "ships no build or development files" do
-    cruft = spec.files.grep_v(%r{\A(lib/|docs/|README\.md\z|LICENSE\.txt\z|CHANGELOG\.md\z)})
+    cruft = spec.files.grep_v(%r{\A(lib/|exe/|docs/|README\.md\z|LICENSE\.txt\z|CHANGELOG\.md\z)})
     assert_empty cruft
+  end
+
+  # The setup doctor is the gem's only executable, and gemspec files come
+  # from git ls-files: a new exe/ file must be tracked and listed.
+  test "ships the snap_diff executable" do
+    assert_includes spec.files, "exe/snap_diff"
+    assert_equal ["snap_diff"], spec.executables
+    assert_equal "exe", spec.bindir
+    assert File.executable?(File.expand_path("../../exe/snap_diff", __dir__))
   end
 
   # Every driver is an optional require. Adding a runtime dependency here is a
