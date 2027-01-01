@@ -20,7 +20,12 @@ jobs:
       contents: write
 
     steps:
+      # Full history: AI integration tests skip themselves unless the AI
+      # surface changed vs origin/master (no merge-base in a shallow clone).
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
       - uses: ./.github/actions/setup-ruby-and-dependencies
         with:
           ruby-version: "4.0"
@@ -30,7 +35,7 @@ jobs:
         id: verify
         run: |
           GEM_VERSION="${{ github.event.inputs.version }}"
-          CODE_VERSION=$(ruby -I lib -r capybara/screenshot/diff/version -e "puts Capybara::Screenshot::Diff::VERSION")
+          CODE_VERSION=$(ruby -I lib -r snap_diff/version -e "puts SnapDiff::VERSION")
           if [ "$GEM_VERSION" != "$CODE_VERSION" ]; then
             echo "Version mismatch: input=$GEM_VERSION code=$CODE_VERSION"
             exit 1
@@ -45,8 +50,14 @@ jobs:
           echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
           echo "Releasing $GEM_VERSION (prerelease=$PRERELEASE)"
 
+      # The full suite, not test:unit: a release ships both the canonical and
+      # the v1 compatibility surface, and the integration tests are the only
+      # ones that exercise real screenshots.
       - name: Test
-        run: bundle exec rake test:unit
+        run: bundle exec rake test
+        env:
+          DISABLE_SKIP_TESTS: 1
+          SCREENSHOT_DRIVER: vips
 
       # Idempotent so a failed run can be re-dispatched (bit us at beta1):
       # skip when the tag already exists at HEAD, fail loudly if it exists

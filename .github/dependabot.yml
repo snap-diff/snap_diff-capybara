@@ -6,3 +6,10 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+
+  # gems.rb holds every dev/test dependency and the gemspec holds the runtime
+  # ones; Dependabot reads both from the repo root.
+  - package-ecosystem: "bundler"
+    directory: "/"
+    schedule:
+      interval: "weekly"
