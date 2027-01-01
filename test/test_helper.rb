@@ -93,7 +93,9 @@ begin
 rescue LoadError
   # tested by the vips-gated tests skipping
 end
-abort("[snap_diff] CI is missing libvips: install system libvips and the ruby-vips gem") if !ENV["CI"].to_s.empty? && !defined?(Vips)
+if !defined?(Vips) && (!ENV["CI"].to_s.empty? || ENV["SNAP_DIFF_REQUIRE_VIPS"] == "1")
+  abort("[snap_diff] libvips is required for CI and `rake test:canonical`: install system libvips and the ruby-vips gem")
+end
 
 class ActiveSupport::TestCase
   include TestHelpers::Assertions

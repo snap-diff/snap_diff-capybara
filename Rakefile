@@ -45,6 +45,14 @@ Rake::TestTask.new("test:canonical") do |t|
   t.libs << "lib"
   t.test_files = FileList["test/**/*_test.rb"].exclude(LEGACY_SURFACE_TESTS)
 end
+# The canonical gate is the 2.1 suite, and 2.1 requires libvips. `rake test`
+# still runs the optional-backend 2.0 suite, where skips are expected without
+# libvips; `test:canonical` must not quietly go green with those coverage
+# skips.
+task "test:canonical" => "test:canonical:require_vips"
+task "test:canonical:require_vips" do
+  ENV["SNAP_DIFF_REQUIRE_VIPS"] = "1"
+end
 
 Rake::TestTask.new("test:unit") do |t|
   t.libs << "test"

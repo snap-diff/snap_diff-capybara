@@ -36,6 +36,7 @@ class ReporterInterplayTest < ActiveSupport::TestCase
   end
 
   setup do
+    @original_ci = ENV.delete("CI")
     @spy = SpyReporter.new
     SnapDiff::Reporting.mutex.synchronize do
       @original_reporters = SnapDiff::Reporting.reporters.dup
@@ -49,6 +50,7 @@ class ReporterInterplayTest < ActiveSupport::TestCase
       SnapDiff::Reporting.reporters.clear
       SnapDiff::Reporting.reporters.concat(@original_reporters)
     end
+    ENV["CI"] = @original_ci if @original_ci
   end
 
   test "a delayed assertion reaches registered reporters through the real reset path" do
