@@ -36,7 +36,7 @@ module SnapDiff
         # Drivers::AVAILABLE_DRIVERS, not Drivers.available: same value and
         # the same stubbing point, without the gem tripping .available's own
         # removal warning on every comparison.
-        driver = Drivers::AVAILABLE_DRIVERS.first
+        driver = Drivers.resolve(driver)
         Removal.warn_once(:chunky_png_auto, CHUNKY_PNG_AUTO_REMOVED) if driver == :chunky_png
       elsif driver == :chunky_png
         Removal.warn_once(:chunky_png, CHUNKY_PNG_REMOVED)

@@ -75,6 +75,25 @@ class ImageCompareTest < ActiveSupport::TestCase
     assert_kind_of SnapDiff::Drivers::VipsDriver, comparison.driver
   end
 
+  # SNAP2-01: the documented 0.001 libvips tolerance default follows the
+  # backend that actually runs the comparison, so `driver: :auto` (the
+  # shipped default) gets it and chunky_png does not.
+  test "#initialize floors tolerance for the resolved :auto driver, not for chunky_png" do
+    skip "VIPS not present. Skipping VIPS driver tests." unless defined?(Vips)
+
+    assert_equal 0.001, make_comparison(:a, :b, driver: :auto).driver_options[:tolerance]
+    assert_equal 0.001, make_comparison(:a, :b, driver: :vips).driver_options[:tolerance]
+    assert_nil make_comparison(:a, :b, driver: :chunky_png).driver_options[:tolerance]
+  end
+
+  test "#initialize keeps an explicitly supplied tolerance instead of the floor" do
+    skip "VIPS not present. Skipping VIPS driver tests." unless defined?(Vips)
+
+    assert_equal 0.02, make_comparison(:a, :b, driver: :vips, tolerance: 0.02).driver_options[:tolerance]
+    assert_equal 0, make_comparison(:a, :b, driver: :vips, tolerance: 0).driver_options[:tolerance],
+      "tolerance 0 must stay 0 -- it is how a caller asks for a pixel-perfect comparison"
+  end
+
   test "#initialize with :auto driver raises error when no drivers available" do
     # Canonical stubbing point since the detected-drivers list moved to
     # SnapDiff::Drivers (2.1 readiness). The legacy

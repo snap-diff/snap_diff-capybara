@@ -281,8 +281,10 @@ module SnapDiff
     end
 
     # ex +Capybara::Screenshot::Diff.default_options+: the capture/compare
-    # defaults handed to {SnapDiff::Comparison}. Carries the one literal
-    # that is not a stored setting -- the vips tolerance floor.
+    # defaults handed to {SnapDiff::Comparison}. Every value is a stored
+    # setting: the libvips tolerance floor is NOT here, because it belongs
+    # to the backend a comparison ends up using (see
+    # {Comparison::VIPS_DEFAULT_TOLERANCE}).
     def default_options
       {
         area_size_limit: area_size_limit,
@@ -294,7 +296,7 @@ module SnapDiff
         shift_distance_limit: shift_distance_limit,
         skip_area: skip_area,
         stability_time_limit: stability_time_limit,
-        tolerance: tolerance || ((driver == :vips) ? 0.001 : nil),
+        tolerance: tolerance,
         # Deliberately LIVE (pinned by config_default_timing_test.rb):
         # read at call time, never frozen into storage.
         wait: Capybara.default_max_wait_time

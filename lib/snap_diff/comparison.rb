@@ -43,6 +43,15 @@ module SnapDiff
 
     TOLERABLE_OPTIONS = [:tolerance, :color_distance_limit, :shift_distance_limit, :area_size_limit].freeze
 
+    # The documented libvips tolerance default: 0.1% of the pixels may
+    # differ (docs/configuration.md). It follows the backend that actually
+    # runs the comparison, which is why it is applied to the FINAL options
+    # in #initialize rather than to Config#default_options: `driver: :auto`
+    # resolves later, and a per-comparison `driver: :chunky_png` has to
+    # drop it. nil means nobody set one; `tolerance: 0` is how a caller asks
+    # for a pixel-perfect comparison.
+    VIPS_DEFAULT_TOLERANCE = 0.001
+
     # Every key anything downstream of here actually reads -- capture
     # options included, because ScreenshotMatcher hands the same hash to the
     # screenshoter and only carves :crop / :stability_time_limit / :wait out
@@ -94,6 +103,7 @@ module SnapDiff
         Removal.warn_once(:shift_distance_limit, Removal::SHIFT_DISTANCE_LIMIT_REMOVED)
       end
       @driver = Drivers.for(@driver_options)
+      @driver_options = with_default_tolerance(@driver_options)
       @without_tolerable_options = (driver_options.keys & TOLERABLE_OPTIONS).empty?
     end
 
@@ -154,6 +164,17 @@ module SnapDiff
     end
 
     private
+
+    # Resolved against the options as they arrive here -- config defaults
+    # and any per-comparison override already merged -- so the floor
+    # belongs to the backend about to run, and an explicitly supplied
+    # tolerance (0 included) always wins.
+    def with_default_tolerance(options)
+      return options unless options[:tolerance].nil?
+      return options unless Drivers.resolve(options.fetch(:driver, :chunky_png)) == :vips
+
+      options.merge(tolerance: VIPS_DEFAULT_TOLERANCE).freeze
+    end
 
     def without_tolerable_options?
       @without_tolerable_options

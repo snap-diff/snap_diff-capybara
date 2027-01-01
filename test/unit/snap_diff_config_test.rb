@@ -124,25 +124,23 @@ class SnapDiffConfigTest < ActiveSupport::TestCase
     config.save_path = original_save_path
   end
 
-  # The vips tolerance floor in Config#default_options is the one literal in
-  # there that is not a stored setting, and deleting it left the full suite
-  # green (config.rb's then-arm had a hit count of 0): nothing ever asked for
-  # default_options with driver == :vips and no explicit tolerance.
-  test "default_options floors tolerance at 0.001 for vips and only for vips" do
+  # The documented libvips tolerance floor is NOT a stored setting and not
+  # part of default_options: it belongs to the backend that actually runs a
+  # comparison (Comparison::VIPS_DEFAULT_TOLERANCE), because `driver: :auto`
+  # resolves later and a per-comparison `driver:` override can pick
+  # chunky_png. default_options therefore carries only what was set --
+  # otherwise every chunky_png comparison would inherit the vips floor.
+  test "default_options carries the stored tolerance only, whatever the driver" do
     original_driver, original_tolerance = config.driver, config.tolerance
 
     begin
       config.tolerance = nil
+      [:vips, :auto, :chunky_png].each do |driver|
+        config.driver = driver
+        assert_nil config.default_options[:tolerance], "driver #{driver.inspect}"
+      end
 
-      config.driver = :vips
-      assert_equal 0.001, config.default_options[:tolerance]
-
-      config.driver = :chunky_png
-      assert_nil config.default_options[:tolerance]
-
-      # An explicit tolerance still wins over the floor.
       config.tolerance = 0.5
-      config.driver = :vips
       assert_equal 0.5, config.default_options[:tolerance]
     ensure
       config.driver = original_driver
