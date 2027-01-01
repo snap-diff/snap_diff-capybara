@@ -13,6 +13,7 @@ class SystemTestCase < ActiveSupport::TestCase
 
     SnapDiff.config.screenshot_enabled = true
     SnapDiff.config.enabled = true
+    LegacyTestSupport.select_env_driver if defined?(LegacyTestSupport)
 
     # TODO: Reset original settings to previous values
     @orig_root = SnapDiff.config.root

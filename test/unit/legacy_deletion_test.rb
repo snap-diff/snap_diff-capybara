@@ -31,6 +31,10 @@ class LegacyDeletionTest < ActiveSupport::TestCase
   # The 2.1 `git rm`, verbatim from the Rakefile's header comment (minus
   # test/legacy, which this test does not load).
   DELETED = %w[
+    snap_diff/driver.rb
+    snap_diff/drivers.rb
+    snap_diff/drivers/chunky_png_driver.rb
+    snap_diff/utils.rb
     capybara
     capybara_screenshot_diff
     capybara_screenshot_diff.rb
@@ -70,7 +74,54 @@ class LegacyDeletionTest < ActiveSupport::TestCase
     # v1 umbrella. With the umbrella gone there is nothing to suppress, and
     # snap_diff/deprecation.rb is deleted above -- so both lines go.
     ["snap_diff-capybara.rb", %(require "snap_diff/deprecation"), nil],
-    ["snap_diff-capybara.rb", %(SnapDiff::Deprecation.canonical_entry_point!), nil]
+    ["snap_diff-capybara.rb", %(SnapDiff::Deprecation.canonical_entry_point!), nil],
+    # 2.1 removes the driver abstraction, chunky_png and the driver option.
+    # The vips driver keeps working as the only backend, so its internal
+    # mixin moves into the class and the driver: option starts raising.
+    ["snap_diff/dsl.rb", %(require "snap_diff/drivers"), nil],
+    ["snap_diff/comparison.rb", %(require "snap_diff/drivers"), %(require "snap_diff/drivers/vips_driver")],
+    ["snap_diff/comparison.rb", %(@driver_options = options.freeze),
+      %(raise ArgumentError, "driver: is removed in 2.1" if options.key?(:driver)\n      @driver_options = options.freeze)],
+    ["snap_diff/comparison.rb", %(@driver = Drivers.for(@driver_options)), %(@driver = Drivers::VipsDriver.new)],
+    ["snap_diff/comparison.rb", %(return options unless Drivers.resolve(options.fetch(:driver, :chunky_png)) == :vips), nil],
+    ["snap_diff/config.rb", %(driver: driver,), nil],
+    ["snap_diff/config.rb", %(shift_distance_limit: shift_distance_limit,), nil],
+    ["snap_diff/screenshoter.rb", %(@driver = SnapDiff::Drivers.for(comparison_options)),
+      %(raise ArgumentError, "driver: is removed in 2.1" if comparison_options.key?(:driver)\n      @driver = SnapDiff::Drivers::VipsDriver.new)],
+    ["snap_diff/screenshot_matcher.rb", %(Removal.warn_once(:driver_setting, Removal::DRIVER_REMOVED) if options.key?(:driver)),
+      %(raise ArgumentError, "driver: is removed in 2.1" if options.key?(:driver))],
+    ["snap_diff/screenshot_matcher.rb", %(driver_options[:driver] = SnapDiff::Drivers.for(driver_options[:driver])), nil],
+    ["snap_diff/drivers/vips_driver.rb", %(require "snap_diff/driver"), nil],
+    ["snap_diff/drivers/vips_driver.rb", %(require "snap_diff/drivers"), nil],
+    ["snap_diff/drivers/vips_driver.rb", %(      include SnapDiff::Driver),
+      %{      module InternalDriverMethods
+        PNG_EXTENSION = ".png"
+
+        def same_dimension?(comparison)
+          dimension(comparison.base_image) == dimension(comparison.new_image)
+        end
+
+        def height_for(image)
+          image.height
+        end
+
+        def width_for(image)
+          image.width
+        end
+
+        def image_area_size(image)
+          width_for(image) * height_for(image)
+        end
+
+        def dimension(image)
+          [width_for(image), height_for(image)]
+        end
+
+        def supports?(feature)
+          respond_to?(feature)
+        end
+      end
+      include InternalDriverMethods}]
   ].freeze
 
   ENTRY_POINTS = SupportLoadProbeTest::CANONICAL_ENTRY_POINTS
@@ -223,6 +274,8 @@ class LegacyDeletionTest < ActiveSupport::TestCase
 
   def init_git(tree)
     system("git", "-C", tree, "init", "-q", exception: true)
+    system("git", "-C", tree, "config", "user.name", "SnapDiff Tests", exception: true)
+    system("git", "-C", tree, "config", "user.email", "tests@snapdiff.invalid", exception: true)
     system("git", "-C", tree, "config", "commit.gpgsign", "false", exception: true)
     system("git", "-C", tree, "add", "-A", exception: true)
     system("git", "-C", tree, "commit", "-qm", "2.1 deletion fixture", exception: true)

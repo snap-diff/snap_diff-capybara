@@ -36,7 +36,7 @@ module SnapDiff
     # so one animation reads as churn and no mask is offered.
     test "#cluster merges every transitively overlapping region into one area" do
       snap = attempt_snapshot("transitive_cluster", %i[a b])
-      reporter = AttemptsReporter.new(snap, {driver: :vips}, {wait: 2, stability_time_limit: 0.1})
+      reporter = AttemptsReporter.new(snap, default_comparison_options, {wait: 2, stability_time_limit: 0.1})
 
       a = SnapDiff::Region.new(0, 0, 20, 10)    # 0..20
       c = SnapDiff::Region.new(30, 0, 20, 10)   # 30..50 -- does NOT touch a
@@ -53,7 +53,7 @@ module SnapDiff
 
     test "#mask_coordinates yields integers that round OUTWARD to cover the region" do
       snap = attempt_snapshot("mask_rounding", %i[a b])
-      reporter = AttemptsReporter.new(snap, {driver: :vips}, {wait: 2, stability_time_limit: 0.1})
+      reporter = AttemptsReporter.new(snap, default_comparison_options, {wait: 2, stability_time_limit: 0.1})
       # Region.new is (left, top, WIDTH, HEIGHT); edges land at
       # [62.4, 50.2, 279.5, 119.1], all four fractional.
       region = SnapDiff::Region.new(62.4, 50.2, 217.1, 68.9)
@@ -78,7 +78,7 @@ module SnapDiff
     # Observed on CI: [216,52,216,65].
     test "#mask_coordinates never yields a mask that covers nothing" do
       snap = attempt_snapshot("mask_degenerate", %i[a b])
-      reporter = AttemptsReporter.new(snap, {driver: :vips}, {wait: 2, stability_time_limit: 0.1})
+      reporter = AttemptsReporter.new(snap, default_comparison_options, {wait: 2, stability_time_limit: 0.1})
       # One column at x=216, thirteen rows tall: width 0 in Region terms.
       region = SnapDiff::Region.new(216, 52, 0, 13)
 
@@ -93,7 +93,7 @@ module SnapDiff
     test "#generate returns the timeout message listing every attempt artifact" do
       snap = attempt_snapshot("unstable_message", %i[a b])
 
-      message = AttemptsReporter.new(snap, {driver: :vips}, {wait: 2, stability_time_limit: 0.1}).generate
+      message = AttemptsReporter.new(snap, default_comparison_options, {wait: 2, stability_time_limit: 0.1}).generate
 
       assert_match(/Could not get stable screenshot for 'unstable_message' within 2s \(2 attempts\)/, message)
       snap.find_attempts_paths.each do |attempt_path|
@@ -106,7 +106,7 @@ module SnapDiff
       newest_attempt = Pathname.new(snap.find_attempts_paths.max)
       original_bytes = newest_attempt.binread
 
-      AttemptsReporter.new(snap, {driver: :vips}, {wait: 2, stability_time_limit: 0.1}).generate
+      AttemptsReporter.new(snap, default_comparison_options, {wait: 2, stability_time_limit: 0.1}).generate
 
       assert_predicate newest_attempt, :exist?
       assert_not_equal original_bytes, newest_attempt.binread,
@@ -131,7 +131,7 @@ module SnapDiff
       SnapDiff.config.stub(:screenshoter, alternating_screenshoter) do
         error = assert_raises(SnapDiff::UnstableImage) do
           StableScreenshoter
-            .new({stability_time_limit: 0.05, wait: 0.2}, {driver: :vips})
+            .new({stability_time_limit: 0.05, wait: 0.2}, default_comparison_options)
             .take_comparison_screenshot(snap)
         end
       end
@@ -161,7 +161,7 @@ module SnapDiff
         {[10, 10, 40, 30] => "#ffff00"}
       ])
 
-      message = AttemptsReporter.new(snap, {driver: :vips}, {wait: 2}).generate
+      message = AttemptsReporter.new(snap, default_comparison_options, {wait: 2}).generate
 
       assert_match(/Could not get stable screenshot for 'ticker' within 2s \(4 attempts\)/, message)
       assert_match(/changed in 3 of 3 pairs/, message)
@@ -187,7 +187,7 @@ module SnapDiff
         {[5, 5, 20, 20] => "#ff0000", [50, 50, 70, 70] => "#00ff00", [5, 50, 20, 70] => "#0000ff"}
       ])
 
-      message = AttemptsReporter.new(snap, {driver: :vips}, {wait: 2}).generate
+      message = AttemptsReporter.new(snap, default_comparison_options, {wait: 2}).generate
 
       assert_match(/The page kept changing in 3 areas, over 3 attempt pairs/, message)
       assert_match(/Different areas at different times/, message)
@@ -203,7 +203,7 @@ module SnapDiff
         {[0, 0, 40, 40] => "#00ff00"}
       ])
 
-      message = AttemptsReporter.new(snap, {driver: :vips}, {wait: 2}).generate
+      message = AttemptsReporter.new(snap, default_comparison_options, {wait: 2}).generate
 
       assert_match(/\(left,top,right,bottom edges\)/, message)
       assert_match(/of the 80x80 image/, message)

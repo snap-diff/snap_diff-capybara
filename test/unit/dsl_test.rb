@@ -45,7 +45,8 @@ class DSLTest < ActiveSupport::TestCase
     assert_equal <<~MSG.chomp, message
       Screenshot does not match for 'name': the change spans 684 of 6400 px (10.69% of the 80x80 image)
         changed region: [11.0,3.0,49.0,21.0] (left,top,right,bottom edges)
-        judged against: no tolerance thresholds configured (any difference fails)
+        difference level: 0.0653125 (6.53% of the image area)
+        judged against: tolerance 0.001
         baseline:           doc/screenshots/screenshot.base.png
         actual:             doc/screenshots/screenshot.png
         baseline annotated: doc/screenshots/screenshot.base.diff.png

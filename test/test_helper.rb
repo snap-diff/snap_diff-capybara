@@ -93,7 +93,7 @@ begin
 rescue LoadError
   # tested by the vips-gated tests skipping
 end
-abort("[snap_diff] CI is missing libvips: install system libvips and the ruby-vips gem") if ENV["CI"] && !defined?(Vips)
+abort("[snap_diff] CI is missing libvips: install system libvips and the ruby-vips gem") if !ENV["CI"].to_s.empty? && !defined?(Vips)
 
 class ActiveSupport::TestCase
   include TestHelpers::Assertions
@@ -154,7 +154,7 @@ class ActiveSupport::TestCase
 
   def assert_same_images(expected_image_name, image_path)
     expected_image_path = file_fixture("comparisons/#{expected_image_name}")
-    assert_predicate(SnapDiff::Comparison.new(image_path, expected_image_path, driver: :vips), :quick_equal?)
+    assert_predicate(SnapDiff::Comparison.new(image_path, expected_image_path, default_comparison_options), :quick_equal?)
   end
 
   def assert_stored_screenshot(filename)

@@ -46,11 +46,21 @@ class CanonicalSuiteHasNoLegacyRefsTest < ActiveSupport::TestCase
     support/**/*.rb
     unit/**/*_test.rb
     integration/**/*_test.rb
+    fixtures/**/*.rb
+  ].freeze
+
+  # Fixture scripts whose subject is the removed API itself; the legacy tests
+  # are the only consumers and delete with it.
+  LEGACY_ONLY_FIXTURES = %w[
+    fixtures/rspec_pending_masking_spec.rb
+    fixtures/rspec_after_hook_order_masking_spec.rb
   ].freeze
 
   ALL_FILES = SCANNED_GLOBS.flat_map { |glob|
     Dir[TEST_ROOT.join(glob).to_s]
-  }.map { |path| Pathname.new(path) }.sort.freeze
+  }.map { |path| Pathname.new(path) }
+    .reject { |path| LEGACY_ONLY_FIXTURES.include?(path.relative_path_from(TEST_ROOT).to_s) }
+    .sort.freeze
 
   CANONICAL_FILES = ALL_FILES.reject { |file| file == SELF }.freeze
 
@@ -96,12 +106,13 @@ class CanonicalSuiteHasNoLegacyRefsTest < ActiveSupport::TestCase
   REMOVED_IN_21 = /
     chunky_png
     |ChunkyPNG
+    |\bdriver:
     |\bfail_if_new\b
     |\bpending_if_new\b
     |\bfail_on_difference\b
     |\bshift_distance_limit\b
     |SnapDiff::Driver\b
-    |SnapDiff::Drivers\.(?:available|loaded|for|registry|detect_available)\b
+    |SnapDiff::Drivers\b
     |detect_available_drivers
     |AVAILABLE_DRIVERS
     |LOADED_DRIVERS
@@ -127,10 +138,20 @@ class CanonicalSuiteHasNoLegacyRefsTest < ActiveSupport::TestCase
       '["capybara-screenshot-diff.rb", %(require "snap_diff/deprecation"), nil],',
       '["capybara-screenshot-diff.rb", %(SnapDiff::Deprecation.legacy_entry_point!), nil],',
       '["snap_diff-capybara.rb", %(require "snap_diff/deprecation"), nil],',
-      '["snap_diff-capybara.rb", %(SnapDiff::Deprecation.canonical_entry_point!), nil]',
+      '["snap_diff-capybara.rb", %(SnapDiff::Deprecation.canonical_entry_point!), nil],',
       'gate << "SnapDiff.start is still defined" if SnapDiff.respond_to?(:start)',
       'gate << "CapybaraScreenshotDiff is still defined" if defined?(CapybaraScreenshotDiff)',
-      'assert_includes failure, "SnapDiff.start is still defined"'
+      'assert_includes failure, "SnapDiff.start is still defined"',
+      "snap_diff/drivers/chunky_png_driver.rb",
+      '%(raise ArgumentError, "driver: is removed in 2.1" if options.key?(:driver)\n      @driver_options = options.freeze)],',
+      '["snap_diff/comparison.rb", %(return options unless Drivers.resolve(options.fetch(:driver, :chunky_png)) == :vips), nil],',
+      '["snap_diff/config.rb", %(driver: driver,), nil],',
+      '["snap_diff/config.rb", %(shift_distance_limit: shift_distance_limit,), nil],',
+      '["snap_diff/screenshoter.rb", %(@driver = SnapDiff::Drivers.for(comparison_options)),',
+      '%(raise ArgumentError, "driver: is removed in 2.1" if comparison_options.key?(:driver)\n      @driver = SnapDiff::Drivers::VipsDriver.new)],',
+      '%(raise ArgumentError, "driver: is removed in 2.1" if options.key?(:driver))],',
+      '["snap_diff/screenshot_matcher.rb", %(driver_options[:driver] = SnapDiff::Drivers.for(driver_options[:driver])), nil],',
+      '["snap_diff/drivers/vips_driver.rb", %(      include SnapDiff::Driver),'
     ],
     # The twin gate's own pattern literal. A detector has to spell what it
     # detects; the line asserts nothing about legacy behaviour and is deleted

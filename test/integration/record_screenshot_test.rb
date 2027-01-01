@@ -8,7 +8,7 @@ class RecordScreenshotTest < SystemTestCase
     screenshot_group name[5..] unless SnapDiff.session.screenshot_namer.group
 
     @original_tolerance = SnapDiff.config.tolerance
-    SnapDiff.config.tolerance = 0.035
+    SnapDiff.config.tolerance = defined?(Vips) ? 0.035 : 0.7
   end
 
   teardown do

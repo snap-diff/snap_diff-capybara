@@ -22,7 +22,7 @@ module DSLStub
   def make_comparison(fixture_base_image, fixture_new_image = nil, destination: "screenshot", **options)
     fixture_new_image ||= fixture_base_image
     snap = create_snapshot_for(fixture_base_image, fixture_new_image, name: destination)
-    SnapDiff::Comparison.new(snap.path, snap.base_path, {driver: :vips}.merge(options))
+    SnapDiff::Comparison.new(snap.path, snap.base_path, default_comparison_options.merge(options))
   end
 
   # Prepare images for comparison in a test
@@ -50,18 +50,19 @@ module DSLStub
   end
 
   def build_image_compare_stub(equal: true)
-    ImageCompareStub.new(
-      driver: ::Minitest::Mock.new,
+    stub = ImageCompareStub.new(
       reporter: ::Minitest::Mock.new,
       driver_options: SnapDiff.config.default_options,
       quick_equal?: equal,
       different?: !equal,
       difference: TestDoubles::TestDifference.new(!equal)
     )
+    stub.driver = ::Minitest::Mock.new
+    stub
   end
 
   def take_stable_screenshot_with(snap, stability_time_limit: 0.01, wait: 10)
-    screenshoter = SnapDiff::StableScreenshoter.new({stability_time_limit: stability_time_limit, wait: wait}, {driver: :vips})
+    screenshoter = SnapDiff::StableScreenshoter.new({stability_time_limit: stability_time_limit, wait: wait}, default_comparison_options)
     screenshoter.take_stable_screenshot(snap)
   end
 

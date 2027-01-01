@@ -127,7 +127,7 @@ class GemNameEntryPointTest < ActiveSupport::TestCase
       if ENV["RUBYOPT"].to_s.include?("bundler/setup")
         {
           "RUBYOPT" => ENV["RUBYOPT"],
-          "BUNDLE_GEMFILE" => ENV.fetch("BUNDLE_GEMFILE", File.expand_path("../../gems.rb", __dir__))
+          "BUNDLE_GEMFILE" => File.expand_path(ENV.fetch("BUNDLE_GEMFILE", File.expand_path("../../gems.rb", __dir__)))
         }
       else
         {"BUNDLER_SETUP" => ENV["BUNDLER_SETUP"]}

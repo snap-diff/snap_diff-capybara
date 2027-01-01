@@ -5,6 +5,8 @@ require "capybara/rspec"
 require "snap_diff/integrations/rspec"
 require "support/stub_test_methods"
 
+require "legacy/support" if File.exist?(File.expand_path("../../legacy/support.rb", __dir__))
+
 unless defined?(SCREEN_SIZE)
   # Deliberately does NOT require "test_helper": that pulls in
   # `minitest/autorun`, whose `at_exit` hook hijacks this process's exit
@@ -25,6 +27,7 @@ end
 # screenshot under `pending_if_new`.
 RSpec.describe "capybara_screenshot_diff/rspec pending_if_new masking guard", type: :feature do
   before do
+    LegacyTestSupport.select_env_driver if defined?(LegacyTestSupport)
     Capybara.current_driver = Capybara.javascript_driver
     Capybara.page.current_window.resize_to(*SCREEN_SIZE)
     SnapDiff.config.window_size = SCREEN_SIZE

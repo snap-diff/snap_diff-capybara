@@ -607,11 +607,11 @@ class RecordModesTest < ActiveSupport::TestCase
   # captures, so a byte match against the source fixture proves nothing
   # either way.
   def assert_captured(fixture, path, message)
-    assert_predicate SnapDiff::Comparison.new(path, fixture_image_path_from(fixture), driver: :vips), :quick_equal?, message
+    assert_predicate SnapDiff::Comparison.new(path, fixture_image_path_from(fixture), default_comparison_options), :quick_equal?, message
   end
 
   def assert_not_captured(fixture, path, message)
-    assert_not_predicate SnapDiff::Comparison.new(path, fixture_image_path_from(fixture), driver: :vips), :quick_equal?, message
+    assert_not_predicate SnapDiff::Comparison.new(path, fixture_image_path_from(fixture), default_comparison_options), :quick_equal?, message
   end
 
   # This class exercises record modes; `:all` deliberately refuses to run under
