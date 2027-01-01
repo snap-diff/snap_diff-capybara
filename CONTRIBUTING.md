@@ -70,25 +70,35 @@ bundle exec standardrb --fix
 
 ## CI: a green PR does not always mean a green master
 
-**The full `Test Ruby & Rails` matrix does not run on every PR.** It is off by
-default to stay inside free-tier Actions minutes, which means the job that breaks
-`master` can be a job that never ran on your PR.
+CI is tiered to stay inside free-tier Actions minutes. What runs where:
 
-A **pull request runs only the critical jobs** — Lint, Functional Test and the
-minimal-setup check. The version matrix is the **master** gate; it also runs on
-manual dispatch, the weekly cron, and any PR carrying the **`full-ci`** label.
+| Trigger | Jobs |
+|---------|------|
+| Every PR push and every `master` push | `Test` (full suite, Ruby 4.0 / Rails 8.1, vips, coverage, failure screenshots) and `CI Gate` |
+| Every PR push | `Lint` (Standard Ruby + yamllint) — `master` pushes do not re-lint |
+| `master` push only | `Test Ruby & Rails (compat)` — three cells: Ruby 3.3/7.1, 3.4/7.2, 3.4/8.0 |
+| PR carrying the **`full-ci`** label | the full `Test Ruby & Rails` cross product (11 cells), `Test Drivers` (6 cells), `Test JRuby` |
+| Weekly cron and manual dispatch | the full matrix, `Test Drivers`, `Test JRuby`, and `Test Report Upload` (dispatch only) |
+
+**A pull request therefore runs only the critical jobs** — Lint, `Test` and the
+gate — so the full version matrix, the driver matrix and JRuby do not run on
+it. The slim `compat` lane on `master` catches breakage of a supported
+Ruby/Rails floor on the merge; everything else waits for the weekly drift run
+unless you ask for it.
 
 **Add `full-ci` by hand** when a change is version-sensitive and you want the
 answer before merging rather than after: anything conditional on `defined?`,
 `respond_to?` or `RUBY_VERSION`, anything touching subprocess or environment
 handling, and anything you would be surprised to see break on JRuby.
 
-The matrix is a **spanning set**, not a cross product — every Ruby appears at
-least once and every Rails appears at least once. A cross product re-proves the
-same facts: `TestsWithoutAssertions` being Rails 7.2+ shows up on *every* Ruby
-running 7.1, and JRuby lacking `Kernel#fork` shows up on *every* Rails. The
-combinations outside the span are not run anywhere; that is the trade for the
-matrix costing ~46 min instead of ~130.
+The `Test` job uses the setup action's uncached apt path on purpose: that is the
+direct-after-checkout path a new contributor hits, and it is the reason no
+separate minimal-setup job exists anymore.
+
+The full matrix is a **cross product** (11 cells, ~30 min) and only runs on the
+weekly cron, dispatch or `full-ci`; the `master` compat lane keeps three
+representative pairs (~8 min). Combinations outside both are not proven on
+every merge; that is the trade.
 
 Two things about reading CI results here:
 

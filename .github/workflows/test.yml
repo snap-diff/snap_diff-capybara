@@ -8,6 +8,8 @@ on:
     paths:
       - '**.gemfile'
       - '**.rb'
+      - '*.gemspec'
+      - 'gems.rb'
       - '.github/workflows/**'
       - '.github/actions/**'
       - 'Gemfile*'
@@ -17,12 +19,14 @@ on:
     paths:
       - '**.gemfile'
       - '**.rb'
+      - '*.gemspec'
+      - 'gems.rb'
       - '.github/workflows/**'
       - '.github/actions/**'
       - 'Gemfile*'
       - '!bin/**'
   schedule:
-    # Weekly full-suite drift check on master, quiet slot.
+    # Weekly full-matrix drift check on master, quiet slot.
     - cron: '0 6 * * 1'
   workflow_dispatch:
 
@@ -44,28 +48,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Test that new contributors can run the tests directly after checkout.
-  test-minimal-setup:
-    name: Test with minimal setup
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      # Full history: AI integration tests skip themselves unless the AI
-      # surface changed vs origin/master (no merge-base in a shallow clone).
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - uses: ./.github/actions/setup-ruby-and-dependencies
-        with:
-          ruby-version: "4.0"
-
-      - run: bin/rake test
-        env:
-          SCREENSHOT_DRIVER: vips
-
-  functional-test:
-    name: Functional Test
+  # The one gate that runs on every PR and master push: the full suite on the
+  # current pair (Ruby 4.0 / Rails 8.1, vips), with coverage and skipped tests
+  # forced on. It also uses the uncached apt fallback of the setup action, which
+  # is the direct-after-checkout path a new contributor hits.
+  test:
+    name: Test
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -83,7 +71,6 @@ jobs:
       - uses: ./.github/actions/setup-ruby-and-dependencies
         with:
           ruby-version: "4.0"
-          cache-apt-packages: true
 
       - run: bin/rake test
         env:
@@ -104,16 +91,56 @@ jobs:
           retention-days: 1
           path: coverage
 
+  # Cheap compatibility cover on master: one cell on the oldest supported pair
+  # and two mid-span pairs, so a merge that breaks a supported Ruby/Rails floor
+  # is caught on the merge rather than at the next weekly run. The full cross
+  # product is on the weekly drift check, dispatch and the 'full-ci' label.
+  matrix-compat:
+    name: Test Ruby & Rails (compat)
+    if: github.ref == 'refs/heads/master' && github.event_name == 'push'
+    needs: [ test ]
+    runs-on: ubuntu-latest
+    # ~1 min of setup plus one 4-min attempt; re-measure if the suite grows
+    # into it -- a killed attempt reports `cancelled`, a dead gate.
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ruby-version: "3.3"
+            gemfile: rails71_gems.rb
+          - ruby-version: "3.4"
+            gemfile: rails72_gems.rb
+          - ruby-version: "3.4"
+            gemfile: rails80_gems.rb
+
+    env:
+      BUNDLE_GEMFILE: gemfiles/${{ matrix.gemfile }}
+      SCREENSHOT_DRIVER: chunky_png
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-ruby-and-dependencies
+        with:
+          ruby-version: ${{ matrix.ruby-version }}
+          ruby-cache-version: ${{ matrix.ruby-version }}-${{ matrix.gemfile }}-1
+          cache-apt-packages: true
+
+      # Measured, not chosen: slowest MRI attempt is ~146s. The suite has
+      # timed out before when it grew into this -- re-measure then.
+      - run: bin/rake test
+        timeout-minutes: 4
+
   matrix:
     name: Test Ruby & Rails
-    # Off PRs by default (free-tier minutes): master, dispatch, weekly cron,
-    # or the 'full-ci' label.
+    # Off PRs and master pushes by default (free-tier minutes): dispatch,
+    # weekly cron, or the 'full-ci' label.
     if: >
-      github.ref == 'refs/heads/master' ||
       github.event_name == 'workflow_dispatch' ||
       github.event_name == 'schedule' ||
       contains(github.event.pull_request.labels.*.name, 'full-ci')
-    needs: [ functional-test ]
+    needs: [ test ]
     runs-on: ubuntu-latest
     # ~1 min of setup plus one 4-min attempt; re-measure if the suite grows
     # into it -- a killed attempt reports `cancelled`, a dead gate.
@@ -164,8 +191,11 @@ jobs:
     # The single most expensive cell (~12 min x up to 2 attempts): JRuby's
     # differences (no Kernel#fork, thread semantics, FFI/vips) are JVM-level,
     # so the weekly drift check covers them. Not on every master push.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    needs: [ functional-test ]
+    if: >
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.pull_request.labels.*.name, 'full-ci')
+    needs: [ test ]
     runs-on: ubuntu-latest
     # 1 min setup + 20 + 20: the retry below exists only for the
     # intermittent JRuby teardown hang (#244).
@@ -198,13 +228,12 @@ jobs:
 
   matrix-screenshot-driver:
     name: Test Drivers
-    # Off PRs by default, same triggers as the matrix above.
+    # Off PRs and master pushes by default, same triggers as the matrix above.
     if: >
-      github.ref == 'refs/heads/master' ||
       github.event_name == 'workflow_dispatch' ||
       github.event_name == 'schedule' ||
       contains(github.event.pull_request.labels.*.name, 'full-ci')
-    needs: [ 'functional-test' ]
+    needs: [ test ]
 
     strategy:
       matrix:
@@ -243,9 +272,10 @@ jobs:
     name: CI Gate
     # One check name for branch protection. Cell names carry their ruby and
     # gemfile, so a rule listing them stops requiring anything the moment the
-    # matrix changes shape. `skipped` passes -- the matrix is off on PRs.
+    # matrix changes shape. `skipped` passes -- the expensive tiers are off by
+    # default.
     if: always()
-    needs: [ test-minimal-setup, functional-test, matrix, matrix-jruby, matrix-screenshot-driver ]
+    needs: [ test, matrix-compat, matrix, matrix-jruby, matrix-screenshot-driver ]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
