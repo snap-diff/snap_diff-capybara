@@ -52,8 +52,8 @@ with a single `version` input (e.g. `2.0.0`, or `2.1.0.beta1`):
 - [ ] No unfilled placeholders in the section: `grep -n 'PLACEHOLDER' CHANGELOG.md`.
       Each is an HTML comment marking a feature that landed in a parallel lane — fill it
       from that PR's description, or delete it if the feature did not make this release.
-- [ ] Install snippets pin the current version line (e.g. `"~> 2.0"`) with no prerelease
-      pins or "not out yet" clauses from an earlier cycle:
+- [ ] Install snippets pin the current version line (e.g. `"~> 2.0.0"` for the 2.0.x
+      line) with no prerelease pins or "not out yet" clauses from an earlier cycle:
       `grep -rn 'gem .*capybara.*[0-9]' README.md CHANGELOG.md docs/`
 - [ ] `mise x ruby@4.0.6 -- bundle exec rake test` (full suite, both gates) and
       `mise x ruby@4.0.6 -- bundle exec standardrb` are green.
@@ -67,7 +67,8 @@ with a single `version` input (e.g. `2.0.0`, or `2.1.0.beta1`):
 
 Nothing special to configure. Use a prerelease version string (`2.1.0.beta1`) in
 `version.rb` and in the dispatch input. RubyGems never resolves a prerelease by
-default, and GitHub marks the release *Pre-release* on its own.
+default. The workflow computes the GitHub Release's prerelease status from the version
+string with `Gem::Version#prerelease?`, so the release is marked *Pre-release* on its own.
 
 ## After
 

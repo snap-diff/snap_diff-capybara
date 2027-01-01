@@ -17,7 +17,7 @@ Stop shipping UI bugs. Take screenshots in your Capybara tests, commit baselines
 >
 > **Two gem names, one gem — new projects should install [`snap_diff-capybara`](https://rubygems.org/gems/snap_diff-capybara).** It is the forward-looking name, matching this repository, and carries byte-identical content to [`capybara-screenshot-diff`](https://rubygems.org/gems/capybara-screenshot-diff) from 2.0.0 on. The older name is not deprecated and keeps working — if you are already on it, there is nothing you must do.
 >
-> **Pin the version, whichever name you use.** `"~> 2.0"` is the pin for both names. An *unpinned* `gem "capybara-screenshot-diff"` resolves to the 1.x line, so the requirement matters.
+> **Pin the version, whichever name you use.** Use `"~> 2.0.0"` to stay on the 2.0 line: it resolves to 2.0.0 and later 2.0.x releases, so a `bundle update` cannot pull in 2.1 and its removals.
 >
 > **Install one name, never both** — with both in a Gemfile the gem raises `SnapDiff::DualInstallError` at require time.
 
@@ -27,13 +27,13 @@ Stop shipping UI bugs. Take screenshots in your Capybara tests, commit baselines
 
 ```ruby
 # Gemfile
-gem 'snap_diff-capybara', '~> 2.0'   # 2.0.0 is out; '~> 2.0' tracks the 2.0 line
-gem 'ruby-vips'                      # The image backend. Needs libvips — see Installation below
+gem 'snap_diff-capybara', '~> 2.0.0'   # 2.0.0 is out; '~> 2.0.0' tracks 2.0.x
+gem 'ruby-vips'                        # The image backend. Needs libvips — see Installation below
 ```
 
-`'~> 2.0'` resolves to 2.0.0 and later 2.0.x releases. Swap in
-`gem 'capybara-screenshot-diff', '~> 2.0'` if you already use that name — both publish
-identical content.
+`'~> 2.0.0'` resolves to 2.0.0 and later 2.0.x releases, never 2.1 (a looser `'~> 2.0'`
+would also admit 2.1). Swap in `gem 'capybara-screenshot-diff', '~> 2.0.0'` if you
+already use that name — both publish identical content.
 
 The gem ships no image backend of its own. Add `ruby-vips` (recommended, and the only
 backend from 2.1 on) or `chunky_png` (pure Ruby, no system library, removed in 2.1) — with

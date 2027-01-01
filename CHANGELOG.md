@@ -46,10 +46,10 @@ kept as history. This entry is the one to read if you are coming from **1.15.1**
 ### Upgrading from 1.15.1: change the version, run your suite
 
 ```ruby
-gem "capybara-screenshot-diff", "~> 2.0"   # or "snap_diff-capybara", "~> 2.0" — same content
+gem "capybara-screenshot-diff", "~> 2.0.0"   # or "snap_diff-capybara", "~> 2.0.0" — same content
 ```
 
-`"~> 2.0"` is the pin for both gem names.
+`"~> 2.0.0"` is the pin for both gem names: it stays on 2.0.x and does not resolve 2.1.
 
 That is the whole migration. `screenshot`, `assert_matches_screenshot` and
 `capture_screenshot` are unchanged. Your `Capybara::Screenshot::Diff.configure`
@@ -637,7 +637,7 @@ canonical API.
 ### Internal
 - A test now mechanically enforces that the legacy namespace trees contain only
   requires, aliases, and one-line forwarders — no real logic — so removing them
-  in 3.0 is a deletion, not a refactor
+  in 2.1 is a deletion, not a refactor
   ([#229](https://github.com/snap-diff/snap_diff-capybara/pull/229),
   [#230](https://github.com/snap-diff/snap_diff-capybara/pull/230))
 - Release workflow is idempotent on re-run; config default-eval timing is

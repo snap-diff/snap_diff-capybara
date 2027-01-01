@@ -36,7 +36,7 @@ end
 **After (snap_diff-capybara):**
 ```ruby
 # Gemfile
-gem 'snap_diff-capybara', '~> 2.0'
+gem 'snap_diff-capybara', '~> 2.0.0'
 
 # test helper
 require "snap_diff/integrations/minitest"

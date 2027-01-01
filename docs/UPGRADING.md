@@ -22,11 +22,11 @@ with canonical names only, no legacy shapes to unlearn.
 
 ```ruby
 # In your Gemfile -- changing the version is the whole required migration
-gem "capybara-screenshot-diff", "~> 2.0"   # 2.0.0 final
+gem "capybara-screenshot-diff", "~> 2.0.0"   # 2.0.0 final
 ```
 
-**Pin the 2.0 line.** `"~> 2.0"` resolves to 2.0.0 and later 2.0.x releases. An unpinned
-`gem "capybara-screenshot-diff"` resolves to the 1.x line instead.
+**Pin the 2.0 line.** `"~> 2.0.0"` resolves to 2.0.0 and later 2.0.x releases. A looser
+`"~> 2.0"` also admits 2.1, which removes the legacy API this guide covers.
 
 ### Optional, and worth one line of thought: the gem name
 
@@ -40,14 +40,14 @@ suite that has otherwise finished migrating still prints the migration notice, p
 of the Gemfile line:
 
 ```ruby
-gem "snap_diff-capybara", "~> 2.0"   # same gem, and one fewer deprecation notice
+gem "snap_diff-capybara", "~> 2.0.0"   # same gem, and one fewer deprecation notice
 ```
 
 Do it whenever it suits you; it is a one-line change and nothing else moves.
 
 **Install one name, never both.** With both in a Gemfile the gem raises
-`SnapDiff::DualInstallError` at require time. And pin whichever you choose with
-`"~> 2.0"` — unpinned, `capybara-screenshot-diff` resolves to the 1.x line.
+`SnapDiff::DualInstallError` at require time. Pin whichever you choose with `"~> 2.0.0"`
+so 2.1 cannot arrive on a `bundle update`.
 
 ```bash
 bundle install
@@ -438,7 +438,7 @@ All settings and baselines are compatible with v1.x. Simply pin your Gemfile bac
 
 ### Summary Checklist
 
-- [ ] Pin `gem "capybara-screenshot-diff", "~> 2.0"` in your Gemfile
+- [ ] Pin `gem "capybara-screenshot-diff", "~> 2.0.0"` in your Gemfile
 - [ ] Run `bundle install`
 - [ ] Run your system tests (`bin/rails test:system`, not `rake test`) to verify no regressions
 - [ ] Read the warnings it prints — each one names something 2.1 removes

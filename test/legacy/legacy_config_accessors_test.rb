@@ -12,7 +12,7 @@ require "capybara_screenshot_diff"
 # as a second VIEW of the one SnapDiff::Config storage. Everything here is
 # about that view -- the mapping's completeness, and that a write through
 # either surface is visible from the other. Verbatim from the canonical
-# file, which keeps the Config-only half; both go on passing until 3.0
+# file, which keeps the Config-only half; both go on passing until 2.1
 # deletes legacy_shims.rb, this file, and the trees they serve.
 class LegacyConfigAccessorsTest < ActiveSupport::TestCase
   def config
