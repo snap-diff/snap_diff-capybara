@@ -215,9 +215,10 @@ module SnapDiff
     # the real diagnostic (a dimension change between attempts) with an error
     # about the report itself.
     test "#generate reports a dimension change between attempts instead of raising ENOENT" do
+      skip "VIPS not present. Skipping VIPS driver tests." unless defined?(Vips)
       snap = sized_attempt_snapshot("resized", [[80, 80], [80, 60]])
 
-      message = AttemptsReporter.new(snap, {driver: :chunky_png}, {wait: 2}).generate
+      message = AttemptsReporter.new(snap, default_comparison_options, {wait: 2}).generate
 
       assert_match(/Could not get stable screenshot for 'resized' within 2s \(2 attempts\)/, message)
       assert_match(/Dimensions have changed between attempts: 80x60 => 80x80/, message)
@@ -232,13 +233,14 @@ module SnapDiff
     # its own to measure, and its canvas must not become the one every other
     # pair's share is computed against.
     test "#generate measures a region on the canvas of the pair that produced it" do
+      skip "VIPS not present. Skipping VIPS driver tests." unless defined?(Vips)
       snap = painted_attempts_snapshot("mixed_sizes", [
         [80, 80, {[10, 10, 30, 30] => "#ff0000"}],
         [80, 80, {[10, 10, 30, 30] => "#00ff00"}],
         [100, 100, {[10, 10, 30, 30] => "#0000ff"}]
       ])
 
-      message = AttemptsReporter.new(snap, {driver: :chunky_png}, {wait: 2}).generate
+      message = AttemptsReporter.new(snap, default_comparison_options, {wait: 2}).generate
 
       assert_match(/The page kept changing in 1 area, over 2 attempt pairs/, message)
       assert_match(/of the 80x80 image, changed in 1 of 2 pairs/, message)
@@ -253,6 +255,7 @@ module SnapDiff
     # Two resizes apart: each measured pair has its own canvas, and a share of
     # the image has to be taken against the one its coordinates came from.
     test "#generate reports each canvas's areas against that canvas's size" do
+      skip "VIPS not present. Skipping VIPS driver tests." unless defined?(Vips)
       snap = painted_attempts_snapshot("two_canvases", [
         [80, 80, {[10, 10, 30, 30] => "#ff0000"}],
         [80, 80, {[10, 10, 30, 30] => "#00ff00"}],
@@ -260,7 +263,7 @@ module SnapDiff
         [100, 100, {[10, 10, 30, 30] => "#ffff00"}]
       ])
 
-      message = AttemptsReporter.new(snap, {driver: :chunky_png}, {wait: 2}).generate
+      message = AttemptsReporter.new(snap, default_comparison_options, {wait: 2}).generate
 
       assert_match(/The page kept changing in 2 areas, over 3 attempt pairs/, message)
       assert_match(/of the 80x80 image, changed in 1 of 3 pairs/, message)
@@ -271,6 +274,7 @@ module SnapDiff
     # A capture that is gone by the time its pair is compared is the reason
     # the comparison failed, and the report is the only place that can say so.
     test "#generate names the comparison that failed on a vanished capture" do
+      skip "VIPS not present. Skipping VIPS driver tests." unless defined?(Vips)
       snap = attempt_snapshot("vanished_capture", %i[a b])
       reporter_class = Class.new(AttemptsReporter) do
         def build_comparison_for(attempt_path, previous_attempt_path)
@@ -280,13 +284,14 @@ module SnapDiff
         end
       end
 
-      message = reporter_class.new(snap, {driver: :chunky_png}, {wait: 2}).generate
+      message = reporter_class.new(snap, default_comparison_options, {wait: 2}).generate
 
       assert_match(/Cannot compare, missing: baseline .*vanished_capture\.attempt_01\.png/, message)
       assert_match(/\(vanished_capture\.attempt_01\.png => vanished_capture\.attempt_00\.png\)/, message)
     end
 
     test "#generate notes an attempt that is missing when its pair comes up" do
+      skip "VIPS not present. Skipping VIPS driver tests." unless defined?(Vips)
       snap = @manager.snapshot("missing_attempt")
       attempt_path = snap.next_attempt_path!
       FileUtils.mkdir_p(attempt_path.dirname)
@@ -294,7 +299,7 @@ module SnapDiff
       vanished_path = snap.next_attempt_path!
       File.symlink(vanished_path.sub_ext(".gone.png").to_s, vanished_path)
 
-      message = AttemptsReporter.new(snap, {driver: :chunky_png}, {wait: 2}).generate
+      message = AttemptsReporter.new(snap, default_comparison_options, {wait: 2}).generate
 
       assert_match(/Skipped a pair: missing_attempt\.attempt_01\.png is missing/, message)
     end
