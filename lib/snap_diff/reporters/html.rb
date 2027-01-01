@@ -270,9 +270,10 @@ module SnapDiff
       # Relative to the report directory, or absolute when the capture is
       # on another drive (Windows raises instead of giving a relative path).
       def report_relative(path)
-        Pathname(path).expand_path.relative_path_from(output_path.dirname.expand_path).to_s
+        pathname = path.is_a?(Pathname) ? path : Pathname.new(path)
+        pathname.expand_path.relative_path_from(output_path.dirname.expand_path).to_s
       rescue ArgumentError
-        Pathname(path).expand_path.to_s
+        pathname.expand_path.to_s
       end
 
       # The path a reviewer commits from the repository root: relative to
@@ -283,7 +284,9 @@ module SnapDiff
         git_root = root && SnapDiff::Vcs.git_root_for(root.to_s)
         return display_path(path) unless git_root
 
-        relative = Pathname(path).expand_path.relative_path_from(Pathname.new(git_root)).to_s
+        capture = Pathname(File.realpath(path))
+        checkout = Pathname(File.realpath(git_root))
+        relative = capture.relative_path_from(checkout).to_s
         relative.start_with?("..") ? path.to_s : relative
       rescue
         display_path(path)
@@ -307,7 +310,7 @@ module SnapDiff
       def write_report
         FileUtils.mkdir_p(output_path.dirname)
         File.write(output_path, render)
-        write_manifest unless manifest_path == output_path
+        write_manifest unless manifest_collides_with_report?
       end
 
       # What a reviewer page may accept: the captures that differ or are new
@@ -328,9 +331,13 @@ module SnapDiff
       # A passing run writes no report, so a manifest left from an earlier
       # run would keep offering captures that no longer differ.
       def remove_manifest
-        return if manifest_path == output_path
+        return if manifest_collides_with_report?
 
         manifest_path.delete if manifest_path.exist?
+      end
+
+      def manifest_collides_with_report?
+        output_path.expand_path == manifest_path.expand_path
       end
 
       def manifest_path = output_path.dirname / "snap_diff_manifest.json"

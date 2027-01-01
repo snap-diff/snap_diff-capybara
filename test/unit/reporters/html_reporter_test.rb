@@ -618,22 +618,49 @@ class HTMLReporterTest < ActiveSupport::TestCase
   end
 
   test "a report named like the manifest keeps the HTML report" do
-    output = @output_dir / "snap_diff_manifest.json"
+    output = Pathname.new("#{@output_dir}/./snap_diff_manifest.json")
     reporter = SnapDiff::Reporters::HTML.new(output_path: output)
     reporter.record([build_failing_assertion("index")])
     reporter.finalize
 
     assert_includes output.read, "<!DOCTYPE html>"
+
+    passing = SnapDiff::Reporters::HTML.new(output_path: output)
+    passing.record([build_passing_assertion("index")])
+    passing.finalize
+    assert_predicate output, :exist?
   end
 
   test "a capture on another drive keeps an absolute report path instead of raising" do
     reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
-    foreign = Class.new(Pathname) do
-      def expand_path(*) = self
-      def relative_path_from(*) = raise(ArgumentError, "different prefix")
-    end.new("D:/captures/signup.png")
+    raised = false
+    foreign = Pathname.new("D:/captures/signup.png").tap do |path|
+      path.define_singleton_method(:expand_path) { self }
+      path.define_singleton_method(:relative_path_from) do |_base|
+        raised = true
+        raise ArgumentError, "different prefix"
+      end
+    end
 
     assert_equal "D:/captures/signup.png", reporter.send(:report_relative, foreign)
+    assert raised, "expected the cross-drive relative_path_from to be attempted"
+  end
+
+  test "the manifest commit path resolves a symlinked project root" do
+    project = @output_dir / "project"
+    (project / "screenshots").mkpath
+    capture = project / "screenshots/signup.png"
+    FileUtils.cp(File.expand_path("a.png", TEST_IMAGES_DIR), capture)
+    link = @output_dir / "link"
+    File.symlink(project, link)
+    original_root = SnapDiff.config.root
+    SnapDiff.config.root = link
+    @restore_root ||= -> { SnapDiff.config.root = original_root }
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+
+    SnapDiff::Vcs.stub(:git_root_for, project.realpath.to_s) do
+      assert_equal "screenshots/signup.png", reporter.send(:repo_path, link / "screenshots/signup.png")
+    end
   end
 
   private
