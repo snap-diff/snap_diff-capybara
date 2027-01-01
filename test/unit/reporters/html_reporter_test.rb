@@ -487,13 +487,16 @@ class HTMLReporterTest < ActiveSupport::TestCase
   test "the manifest names the changed capture and the baseline it replaces" do
     reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
     assertion = build_failing_assertion("index")
-    reporter.record([assertion])
-    reporter.finalize
+    git_root = SnapDiff.config.root
+    SnapDiff::Vcs.stub(:git_root_for, git_root.to_s) do
+      reporter.record([assertion])
+      reporter.finalize
+    end
 
     entry = manifest.fetch("entries").sole
     assert_equal 1, manifest.fetch("version")
     assert_equal %w[index changed], entry.values_at("name", "status")
-    assert_equal reporter.send(:repo_path, assertion.compare.image_path), entry["path"]
+    assert_equal "doc/screenshots/fail_index.png", entry["path"]
     assert_no_match(/\.base\.png\z/, entry["path"])
     assert_equal assertion.compare.image_path.to_s, (@output_dir / entry["file"]).realpath.to_s
   end
@@ -602,6 +605,35 @@ class HTMLReporterTest < ActiveSupport::TestCase
     assert_nil passing.finalize
 
     assert_not (@output_dir / "snap_diff_manifest.json").exist?
+  end
+
+  test "the manifest omits a capture deleted before the report is written" do
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    path = capture_new_screenshot(reporter, "vanished")
+    File.delete(path)
+
+    reporter.finalize
+
+    assert_empty manifest.fetch("entries")
+  end
+
+  test "a report named like the manifest keeps the HTML report" do
+    output = @output_dir / "snap_diff_manifest.json"
+    reporter = SnapDiff::Reporters::HTML.new(output_path: output)
+    reporter.record([build_failing_assertion("index")])
+    reporter.finalize
+
+    assert_includes output.read, "<!DOCTYPE html>"
+  end
+
+  test "a capture on another drive keeps an absolute report path instead of raising" do
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    foreign = Class.new(Pathname) do
+      def expand_path(*) = self
+      def relative_path_from(*) = raise(ArgumentError, "different prefix")
+    end.new("D:/captures/signup.png")
+
+    assert_equal "D:/captures/signup.png", reporter.send(:report_relative, foreign)
   end
 
   private
