@@ -350,10 +350,11 @@ still lists the screenshot in `snap_diff_report.html`, marked "could not render"
 - [Screenshot Organization](docs/organization.md) — groups, sections, cropping, multi-browser
 - [Web UI & Custom Reporters](docs/reporters.md) — interactive report, custom reporters
 - [AI-Assisted Triage](docs/ai.md) — optional flaky/intentional/real_bug classification, pluggable backends
+- [Benchmarks](docs/benchmarks.md) — measuring the capture, baseline-lookup, comparison and reporting paths
 
 ## Development
 
-After checking out the repo, run `bin/setup` then `rake test`. See [Docker Testing](https://github.com/snap-diff/snap_diff-capybara/blob/master/docs/docker-testing.md) for reproducible CI-matching test runs.
+After checking out the repo, run `bin/setup` then `rake test`. See [Docker Testing](https://github.com/snap-diff/snap_diff-capybara/blob/master/docs/docker-testing.md) for reproducible CI-matching test runs. To measure performance before changing it, run `rake test:benchmark` — see [Benchmarks](docs/benchmarks.md).
 
 ## Contributing
 

@@ -80,16 +80,12 @@ task "clobber" do
   FileUtils.rm_rf(Dir["./tmp/*"])
 end
 
-task "test:benchmark" do
-  require_relative "scripts/benchmark/find_region_benchmark"
-  benchmark = Capybara::Screenshot::Diff::Drivers::FindRegionBenchmark.new
-
-  puts "For Medium Screen Size: 800x600"
-  benchmark.for_medium_size_screens
-
-  puts ""
-  puts "*" * 100
-
-  puts "For Small Screen Size: 80x60"
-  benchmark.for_small_images
+desc "Benchmark screenshot capture/save, baseline lookup, image comparison and report generation"
+task "test:benchmark", [:mode] do |_task, args|
+  # `rake test:benchmark` runs the default (fast) suite; `rake
+  # 'test:benchmark[deep]'` adds iterations and the slower scenarios. Any
+  # other argument is a flag for the script, which prints its usage on error.
+  mode = args[:mode].to_s
+  flags = mode.empty? ? [] : ["--#{mode}"]
+  ruby "scripts/benchmark/run.rb", *flags
 end
