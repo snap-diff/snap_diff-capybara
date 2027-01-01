@@ -15,7 +15,7 @@ gem "ruby-vips", require: false
 group :test do
   gem "capybara", ">= 3.26"
   gem "mutex_m" # Needed for RubyMine debugging.  Try removing it.
-  gem "minitest", "< 6", require: false
+  gem "minitest", "< 7", require: false
   gem "minitest-mock", require: false
   gem "minitest-stub-const", require: false
   gem "simplecov", require: false
