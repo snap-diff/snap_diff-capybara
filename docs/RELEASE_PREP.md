@@ -12,11 +12,12 @@ be committed to `master` before you dispatch.
 [Actions → Release](https://github.com/snap-diff/snap_diff-capybara/actions/workflows/release.yml)
 with a single `version` input (e.g. `2.0.0`, or `2.1.0.beta1`):
 
-1. **Verify version** — reads `Capybara::Screenshot::Diff::VERSION` out of `lib/` and
+1. **Verify version** — reads `SnapDiff::VERSION` out of `lib/` and
    fails if it does not equal the input. This is the guard that makes the dispatch
    safe: the version lives in `lib/snap_diff/version.rb` and must already be on
    `master`.
-2. **Test** — `bundle exec rake test:unit` on Ruby 4.0.
+2. **Test** — the full suite, `bundle exec rake test`, on Ruby 4.0 with the vips
+   driver.
 3. **Tag** — creates and pushes `v<version>`. Idempotent: it skips if the tag already
    exists at HEAD and fails loudly if it exists at a *different* commit. A failed run
    can be re-dispatched without cleanup.
@@ -42,8 +43,8 @@ with a single `version` input (e.g. `2.0.0`, or `2.1.0.beta1`):
 ## Before you dispatch
 
 - [ ] `lib/snap_diff/version.rb` bumped to the exact version you will type into the
-      workflow. Nothing else holds a version — the gemspec, the legacy
-      `capybara/screenshot/diff/version.rb` and the mirror gemspec all read it.
+      workflow. Nothing else holds a version — the gemspec (and the mirror gemspec
+      generated from it) reads it.
 - [ ] `CHANGELOG.md` has a section for this version with a real date (not
       `unreleased`), written for someone upgrading from the last **stable** release
       rather than from the previous prerelease.
@@ -57,8 +58,8 @@ with a single `version` input (e.g. `2.0.0`, or `2.1.0.beta1`):
       `grep -rn 'gem .*capybara.*[0-9]' README.md CHANGELOG.md docs/`
 - [ ] `mise x ruby@4.0.6 -- bundle exec rake test` (full suite, both gates) and
       `mise x ruby@4.0.6 -- bundle exec standardrb` are green.
-- [ ] CI is green on `master` at the commit you are releasing — the workflow only
-      runs `test:unit`, which is a subset.
+- [ ] CI is green on `master` at the commit you are releasing — the workflow also
+      runs the full suite before tagging, so a red suite blocks the release.
 - [ ] `gem build capybara-screenshot-diff.gemspec` and inspect the file list if
       anything touched the gemspec allow-list. `*.gem` is gitignored, but delete the
       artifact anyway — a stale one in the working tree is confusing.
