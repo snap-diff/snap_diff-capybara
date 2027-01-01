@@ -45,6 +45,10 @@ class BrowserScreenshotTest < SystemTestCase
     visit "/"
 
     fill_in "First Field:", with: "Some changes in the field"
+    assert_field "First Field:", with: "Some changes in the field"
+    # Let the field repaint before the capture: the nested 2.1 gate runs this
+    # under a loaded CI runner, where an immediate capture can see the old frame.
+    sleep 0.1
 
     assert_matches_screenshot("index", tolerance: nil)
 
@@ -339,7 +343,12 @@ class BrowserScreenshotTest < SystemTestCase
   def assert_screenshot_error_for(screenshot_name)
     assertions = SnapDiff.session.failed_assertions
 
-    assert_equal 1, assertions&.length, "expecting to have just one difference"
+    if assertions&.length != 1
+      details = SnapDiff.session.assertions.map { |a|
+        [a.name, a.status, a.record_mode, a.validated?, a.compare&.difference&.different?]
+      }
+      flunk "expecting to have just one difference; assertions=#{details.inspect}"
+    end
     assert_equal screenshot_name, assertions[0].name, "#{screenshot_name} screenshot should have difference for changed page"
 
     rollback_comparison_runtime_files(assertions[0]) unless persist_comparisons?
