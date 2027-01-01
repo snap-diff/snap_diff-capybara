@@ -28,8 +28,8 @@ with a single `version` input (e.g. `2.0.0`, or `2.1.0.beta1`):
    unambiguous. It reuses the credential `release-gem` already set up, which covers
    any gem whose rubygems.org settings trust this repo + workflow.
 6. **GitHub Release** — body links to the CHANGELOG and upgrade guide **at the tag**.
-   Prerelease status is auto-detected from the tag, so `v2.1.0.beta1` lands as
-   *Pre-release* and never displaces the *Latest* badge.
+   Prerelease status is computed from the version string with `Gem::Version#prerelease?`,
+   so `v2.1.0.beta1` lands as *Pre-release* and never displaces the *Latest* badge.
 
 ### Prerequisites that live outside this repo
 
@@ -52,14 +52,9 @@ with a single `version` input (e.g. `2.0.0`, or `2.1.0.beta1`):
 - [ ] No unfilled placeholders in the section: `grep -n 'PLACEHOLDER' CHANGELOG.md`.
       Each is an HTML comment marking a feature that landed in a parallel lane — fill it
       from that PR's description, or delete it if the feature did not make this release.
-- [ ] **Releasing 2.0.0: swap every install snippet from the `2.0.0.beta4` pin to
-      `"~> 2.0"`,** and delete the "final is not out yet" clauses next to them. Until
-      2.0.0 exists on rubygems, `gem "capybara-screenshot-diff", "~> 2.0"` hard-fails
-      `bundle install` (Bundler never resolves a prerelease from a plain requirement), so
-      the good pin has to land *with* the release, not before it. The snippets live in
-      `README.md`, `CHANGELOG.md`, `docs/UPGRADING.md` (×2) and `docs/migration-guide.md` —
-      re-grep rather than trusting that list:
-      `grep -rn 'capybara-screenshot-diff.\{0,4\}2\.0' README.md CHANGELOG.md docs/`
+- [ ] Install snippets pin the current version line (e.g. `"~> 2.0"`) with no prerelease
+      pins or "not out yet" clauses from an earlier cycle:
+      `grep -rn 'gem .*capybara.*[0-9]' README.md CHANGELOG.md docs/`
 - [ ] `mise x ruby@4.0.6 -- bundle exec rake test` (full suite, both gates) and
       `mise x ruby@4.0.6 -- bundle exec standardrb` are green.
 - [ ] CI is green on `master` at the commit you are releasing — the workflow only

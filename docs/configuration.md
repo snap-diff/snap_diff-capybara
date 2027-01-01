@@ -30,9 +30,10 @@ Capybara::Screenshot::Diff.configure do |screenshot, diff|
 end
 ```
 
-> **`driver:` is deliberately absent from both examples.** The setting is removed in 2.1
-> (`NoMethodError` at config time) and 2.0 cannot warn about it. Add `gem "ruby-vips"` and
-> leave the selection alone — see [Drivers](drivers.md#removed-in-21-everything-on-this-page-except-vips).
+> **`driver:` is deliberately absent from both examples.** 2.0 warns when you set it,
+> and 2.1 removes the setting (`NoMethodError` at config time). Add `gem "ruby-vips"` and
+> leave the selection alone — see
+> [Drivers](drivers.md#removed-in-21-everything-on-this-page-except-vips).
 
 `SnapDiff::Config` **is** the storage; the legacy accessors are thin delegators onto it. There is
 one source of truth, so a write through either surface is visible through the other — mixing them

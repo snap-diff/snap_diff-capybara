@@ -1,10 +1,10 @@
 # Migration Guide
 
-Migrate your visual regression testing from other tools to `capybara-screenshot-diff`. This guide covers the most common migration paths.
+Migrate your visual regression testing from other tools to `snap_diff-capybara`. This guide covers the most common migration paths.
 
 ## Why Switch?
 
-| Factor | Percy / Chromatic | BackstopJS | `capybara-screenshot-diff` |
+| Factor | Percy / Chromatic | BackstopJS | `snap_diff-capybara` |
 |--------|-------------------|------------|--------------------------|
 | Pricing | Paid SaaS (snapshot limits) | Free | Free (MIT) |
 | Infrastructure | Cloud service, API tokens | Node + Puppeteer | Ruby gem, no external services |
@@ -33,10 +33,10 @@ def test_homepage
 end
 ```
 
-**After (capybara-screenshot-diff):**
+**After (snap_diff-capybara):**
 ```ruby
-# Gemfile — pin the exact prerelease; '~> 2.0' does not resolve until 2.0.0 ships
-gem 'snap_diff-capybara', '2.0.0.beta4'
+# Gemfile
+gem 'snap_diff-capybara', '~> 2.0'
 
 # test helper
 require "snap_diff/integrations/minitest"
@@ -58,7 +58,7 @@ end
 
 ### What changes
 
-| Concept | Percy | capybara-screenshot-diff |
+| Concept | Percy | snap_diff-capybara |
 |---------|-------|-------------------------|
 | Baseline storage | Percy cloud | Committed to git (`doc/screenshots/`) |
 | First run | Uploads to Percy | Saves locally, passes automatically |
@@ -76,7 +76,7 @@ end
   run: PERCY_TOKEN=${{ secrets.PERCY_TOKEN }} bundle exec rake test
 ```
 
-**After (capybara-screenshot-diff):**
+**After (snap_diff-capybara):**
 ```yaml
 - uses: snap-diff/snap_diff-capybara/.github/actions/setup-ruby-and-dependencies@master
   with:
@@ -92,7 +92,7 @@ end
 ### Migration steps
 
 1. **Remove Percy gem and configuration**
-2. **Add `capybara-screenshot-diff`** to your Gemfile
+2. **Add `snap_diff-capybara`** to your Gemfile
 3. **Replace `Percy::Capybara.screenshot` calls** with `screenshot` (or `match_screenshot` for RSpec)
 4. **Run tests once** to generate baselines
 5. **Commit baselines** (`git add doc/screenshots/`)
@@ -113,7 +113,7 @@ import { withScreenshot } from 'chromatic';
 export const decorators = [withScreenshot];
 ```
 
-**After (capybara-screenshot-diff):**
+**After (snap_diff-capybara):**
 ```ruby
 # test/system/stories_test.rb
 class StoriesTest < ApplicationSystemTestCase
@@ -126,7 +126,7 @@ end
 
 ### Key differences
 
-| Concept | Chromatic | capybara-screenshot-diff |
+| Concept | Chromatic | snap_diff-capybara |
 |---------|-----------|-------------------------|
 | Focus | Storybook components | Full-page system tests |
 | Baseline | Chromatic cloud | Git-committed |
@@ -168,7 +168,7 @@ Chromatic is primarily for Storybook component testing. If you want to continue 
 }
 ```
 
-**After (capybara-screenshot-diff):**
+**After (snap_diff-capybara):**
 ```ruby
 class HomepageTest < ApplicationSystemTestCase
   test "homepage" do
@@ -180,7 +180,7 @@ end
 
 ### Key differences
 
-| Concept | BackstopJS | capybara-screenshot-diff |
+| Concept | BackstopJS | snap_diff-capybara |
 |---------|-----------|-------------------------|
 | Language | JavaScript + Node | Ruby (runs in test suite) |
 | Dependencies | Node, Puppeteer/Chromium | Ruby gems + optional libvips |
@@ -192,7 +192,7 @@ end
 
 ### Configuration mapping
 
-| BackstopJS option | capybara-screenshot-diff equivalent |
+| BackstopJS option | snap_diff-capybara equivalent |
 |-------------------|-------------------------------------|
 | `misMatchThreshold` | `tolerance` (0.0-1.0 scale, e.g. `0.01` = 1%) |
 | `delay` | `stability_time_limit` (seconds) |
@@ -210,7 +210,7 @@ end
 - run: npx backstop test --config=backstop.json
 ```
 
-**After (capybara-screenshot-diff in CI):**
+**After (snap_diff-capybara in CI):**
 ```yaml
 - uses: snap-diff/snap_diff-capybara/.github/actions/setup-ruby-and-dependencies@master
 - run: bin/rails test:system   # not `rake test` — it skips test/system/
@@ -235,7 +235,7 @@ end
 ## General Migration Checklist
 
 - [ ] Remove old gem/npm dependencies
-- [ ] Add `capybara-screenshot-diff` to Gemfile
+- [ ] Add `snap_diff-capybara` to Gemfile
 - [ ] Require the appropriate adapter (`minitest`, `rspec`, or `cucumber`)
 - [ ] Replace screenshot calls with `screenshot` / `match_screenshot`
 - [ ] Configure `window_size` for consistent viewport dimensions
@@ -285,7 +285,7 @@ Each tool uses different comparison algorithms:
 - **Percy:** Proprietary pixel-level comparison with AI smoothing
 - **Chromatic:** Visual catch algorithm (structure-aware)
 - **BackstopJS:** Resemble.js pixel comparison
-- **capybara-screenshot-diff:** Raw pixel difference with configurable tolerance
+- **snap_diff-capybara:** Raw pixel difference with configurable tolerance
 
 Start with default settings, then adjust `tolerance` or `perceptual_threshold` based on your needs.
 
