@@ -41,7 +41,13 @@ module DSLStub
   ImageCompareStub = Struct.new(
     :driver, :driver_options, :shift_distance_limit, :quick_equal?, :different?, :difference, :reporter,
     keyword_init: true
-  )
+  ) do
+    # The real Comparison reads this off the difference; the double stands for
+    # a pixel difference, so nothing failed.
+    def dimensions_changed?
+      difference.failed_by&.[](:different_dimensions)
+    end
+  end
 
   def build_image_compare_stub(equal: true)
     ImageCompareStub.new(

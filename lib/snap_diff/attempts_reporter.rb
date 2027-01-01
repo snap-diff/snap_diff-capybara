@@ -35,12 +35,13 @@ module SnapDiff
       # reader wants oldest-first regardless of what the glob hands back.
       attempts_screenshot_paths = @snapshot.find_attempts_paths.sort
 
-      areas, dimensions = annotate_attempts(attempts_screenshot_paths)
+      areas, dimensions, dimension_changes = annotate_attempts(attempts_screenshot_paths)
 
       [
         "Could not get stable screenshot for '#{@snapshot.full_name}' within #{@wait}s " \
           "(#{attempts_screenshot_paths.size} attempts).",
         *diagnosis_lines(areas, dimensions),
+        *dimension_change_lines(dimension_changes),
         *attempts_screenshot_paths
       ].join("\n")
     end
@@ -54,11 +55,13 @@ module SnapDiff
     # Annotates each attempt with its diff against the next one -- and keeps
     # the regions, which is the whole point of #271.
     #
-    # @return [Array(Array<Area>, Array(Integer, Integer))] the clustered
-    #   changed areas and the [width, height] of the attempts.
+    # @return [Array(Array<Area>, Array(Integer, Integer), Array)] the
+    #   clustered changed areas, the [width, height] of the attempts, and
+    #   the pairs whose dimensions changed.
     def annotate_attempts(attempts_screenshot_paths)
       regions = []
       dimensions = nil
+      dimension_changes = []
       previous_file = nil
 
       attempts_screenshot_paths.reverse_each do |file_name|
@@ -66,9 +69,13 @@ module SnapDiff
           attempts_comparison = build_comparison_for(file_name, previous_file)
 
           if attempts_comparison.different?
-            FileUtils.mv(attempts_comparison.reporter.annotated_base_image_path, previous_file, force: true)
-            region = attempts_comparison.difference.region
-            regions << region if region
+            if attempts_comparison.dimensions_changed?
+              dimension_changes << [attempts_comparison.reporter.dimension_change, previous_file, file_name]
+            else
+              move_annotated_base_image(attempts_comparison, previous_file)
+              region = attempts_comparison.difference.region
+              regions << region if region
+            end
             dimensions ||= dimensions_of(attempts_comparison)
           else
             warn "[snap_diff] Some attempts was stable, but mistakenly marked as not: " \
@@ -85,7 +92,17 @@ module SnapDiff
       # one to act on, and a stable order keeps the message diffable.
       areas = cluster(regions).sort_by { |area| [-area.pairs, -area.region.size] }
 
-      [areas, dimensions]
+      [areas, dimensions, dimension_changes]
+    end
+
+    # Images of different sizes are never annotated (Reporters::Default
+    # returns before annotate_and_save_images), so the annotated baseline
+    # this move consumes may not exist. Move it only when it does: raising
+    # ENOENT here would replace the real diagnostic with an error about the
+    # report itself.
+    def move_annotated_base_image(comparison, previous_file)
+      annotated_base_image_path = comparison.reporter.annotated_base_image_path
+      FileUtils.mv(annotated_base_image_path, previous_file, force: true) if File.exist?(annotated_base_image_path)
     end
 
     def dimensions_of(comparison)
@@ -140,6 +157,17 @@ module SnapDiff
         *animating_lines(animating),
         *settling_lines(settling, animating)
       ]
+    end
+
+    # A pair that changed dimensions is not one page that would not settle: the
+    # two captures are of different-sized pages, so there is no region to mask
+    # and nothing to annotate. Name the pair and the sizes, in the "WxH => WxH"
+    # Reporters::Default uses.
+    def dimension_change_lines(dimension_changes)
+      dimension_changes.map do |change, previous_file, file_name|
+        "  Dimensions have changed between attempts: #{change} " \
+          "(#{File.basename(previous_file)} => #{File.basename(file_name)})"
+      end
     end
 
     def area_line(area, total_pairs, dimensions)

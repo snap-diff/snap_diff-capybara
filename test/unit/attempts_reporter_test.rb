@@ -203,6 +203,23 @@ module SnapDiff
       assert_match(/%/, message)
     end
 
+    # Images of different sizes are never annotated, so there is no annotated
+    # baseline to move: the move used to raise Errno::ENOENT, which replaced
+    # the real diagnostic (a dimension change between attempts) with an error
+    # about the report itself.
+    test "#generate reports a dimension change between attempts instead of raising ENOENT" do
+      snap = sized_attempt_snapshot("resized", [[80, 80], [80, 60]])
+
+      message = AttemptsReporter.new(snap, {driver: :chunky_png}, {wait: 2}).generate
+
+      assert_match(/Could not get stable screenshot for 'resized' within 2s \(2 attempts\)/, message)
+      assert_match(/Dimensions have changed between attempts: 80x60 => 80x80/, message)
+      assert_match(/\(resized\.attempt_01\.png => resized\.attempt_00\.png\)/, message)
+      snap.find_attempts_paths.each do |attempt_path|
+        assert_includes message, attempt_path.to_s
+      end
+    end
+
     private
 
     # Builds a snapshot with one attempt file per fixture, oldest first.
@@ -212,6 +229,18 @@ module SnapDiff
           attempt_path = snap.next_attempt_path!
           FileUtils.mkdir_p(attempt_path.dirname)
           FileUtils.cp(fixture_image_path_from(fixture), attempt_path)
+        end
+      end
+    end
+
+    # Builds a snapshot whose attempts are plain white images of the given
+    # [width, height] sizes, oldest first.
+    def sized_attempt_snapshot(name, sizes)
+      @manager.snapshot(name).tap do |snap|
+        sizes.each do |width, height|
+          attempt_path = snap.next_attempt_path!
+          FileUtils.mkdir_p(attempt_path.dirname)
+          ChunkyPNG::Image.new(width, height, ChunkyPNG::Color::WHITE).save(attempt_path.to_s)
         end
       end
     end
