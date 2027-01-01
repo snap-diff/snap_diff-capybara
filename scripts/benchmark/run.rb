@@ -7,6 +7,13 @@ require "time"
 
 $LOAD_PATH.unshift File.expand_path("../../lib", __dir__)
 
+begin
+  require "vips"
+rescue LoadError
+  abort "snap_diff benchmarks need libvips. Add `gem \"ruby-vips\"` to your bundle and install libvips " \
+    "(macOS: brew install vips, Debian/Ubuntu: apt-get install libvips-dev)."
+end
+
 require "snap_diff"
 require "snap_diff/screenshoter"
 require "snap_diff/snap_manager"
@@ -17,7 +24,7 @@ require "snap_diff/drivers/chunky_png_driver" if SnapDiff::Drivers::AVAILABLE_DR
 
 # chunky_png is measured while it is still available; its 2.1 removal notice
 # is expected here and would only clutter the result table.
-SnapDiff.silence_deprecations = true
+SnapDiff.silence_deprecations = true if SnapDiff.respond_to?(:silence_deprecations=)
 
 require_relative "harness"
 require_relative "fixtures"
@@ -27,7 +34,7 @@ require_relative "scenarios/baseline_lookup"
 require_relative "scenarios/reporting"
 
 module SnapDiffBenchmark
-  WORK_DIR = File.expand_path("../../tmp/benchmark/work", __dir__)
+  TMP_DIR = File.expand_path("../../tmp/benchmark", __dir__)
 
   GROUPS = {
     "comparison" => [Scenarios::Comparison, "image comparison (typical 800x600 + large 2880x1800)"],
@@ -37,7 +44,7 @@ module SnapDiffBenchmark
   }.freeze
 
   def self.parse(argv)
-    options = {json: "tmp/benchmark/results.json", markdown: "tmp/benchmark/results.md"}
+    options = {}
     parser = OptionParser.new do |opts|
       opts.banner = "Usage: ruby scripts/benchmark/run.rb [options]"
       opts.separator ""
@@ -45,8 +52,8 @@ module SnapDiffBenchmark
       opts.on("--iterations N", Integer, "Timed runs per scenario (default 3, deep 7)") { |n| options[:iterations] = n }
       opts.on("--warmup N", Integer, "Untimed runs before measuring (default 1, deep 2)") { |n| options[:warmup] = n }
       opts.on("--only LIST", "Comma-separated groups: #{GROUPS.keys.join(", ")}") { |list| options[:only] = list.split(",").map(&:strip) }
-      opts.on("--json PATH", "Write JSON results to PATH (default tmp/benchmark/results.json)") { |path| options[:json] = path }
-      opts.on("--markdown PATH", "Write a Markdown summary to PATH (default tmp/benchmark/results.md)") { |path| options[:markdown] = path }
+      opts.on("--json PATH", "Write JSON results to PATH (default <run dir>/results.json)") { |path| options[:json] = path }
+      opts.on("--markdown PATH", "Write a Markdown summary to PATH (default <run dir>/results.md)") { |path| options[:markdown] = path }
       opts.on("--no-files", "Print results only, write no result files") { options[:no_files] = true }
       opts.on("-h", "--help", "Show this help") do
         puts opts
@@ -85,8 +92,14 @@ module SnapDiffBenchmark
     options = parse(argv)
     harness = Harness.new(iterations: options[:iterations], warmup: options[:warmup], deep: options[:deep])
 
-    FileUtils.rm_rf(WORK_DIR)
-    fixtures = Fixtures.new(WORK_DIR).prepare!
+    # Every run works in its own freshly created directory. Nothing another
+    # run wrote is read, replaced or deleted, so concurrent runs cannot
+    # disturb each other and no recursive delete ever targets a shared path.
+    run_dir = File.join(TMP_DIR, "runs", "#{Time.now.utc.strftime("%Y%m%dT%H%M%S")}-#{Process.pid}")
+    work_dir = File.join(run_dir, "work")
+    FileUtils.mkdir_p(work_dir)
+
+    fixtures = Fixtures.new(work_dir, cold_roots: harness.iterations + harness.warmup).prepare!
 
     puts "snap_diff benchmark: #{harness.deep? ? "deep" : "default"} mode, " \
       "#{harness.iterations} timed iteration(s) after #{harness.warmup} warmup, " \
@@ -102,9 +115,11 @@ module SnapDiffBenchmark
 
     return if options[:no_files]
 
-    headings = meta(harness)
-    harness.write_json(options[:json], headings)
-    harness.write_markdown(options[:markdown], headings)
+    harness.write_results(
+      json_path: options[:json] || File.join(run_dir, "results.json"),
+      markdown_path: options[:markdown] || File.join(run_dir, "results.md"),
+      meta: meta(harness)
+    )
   rescue OptionParser::ParseError => e
     warn "benchmark: #{e.message}"
     warn "Usage: ruby scripts/benchmark/run.rb [options] (see --help)"

@@ -86,6 +86,6 @@ task "test:benchmark", [:mode] do |_task, args|
   # 'test:benchmark[deep]'` adds iterations and the slower scenarios. Any
   # other argument is a flag for the script, which prints its usage on error.
   mode = args[:mode].to_s
-  flags = mode.empty? ? "" : "--#{mode}"
-  ruby "scripts/benchmark/run.rb #{flags}".strip
+  flags = mode.empty? ? [] : ["--#{mode}"]
+  ruby "scripts/benchmark/run.rb", *flags
 end

@@ -22,15 +22,13 @@ module SnapDiffBenchmark
     LARGE_DIFF_BOX = [1410, 890, 16, 16].freeze
     LARGE_SKIP_AREA = [1400, 880, 36, 36].freeze
 
-    # Directories for the cold baseline-lookup measurement: one fresh
-    # (never queried) directory per timed call, because the lookup caches
-    # its answer per directory.
-    COLD_ROOTS = 12
+    attr_reader :dir, :cold_roots
 
-    attr_reader :dir
-
-    def initialize(dir)
+    # `cold_roots` is how many never-queried directories the baseline lookup
+    # benchmark needs: one per measured and warmup call.
+    def initialize(dir, cold_roots:)
       @dir = dir
+      @cold_roots = cold_roots
       @paths = {}
     end
 
@@ -43,6 +41,11 @@ module SnapDiffBenchmark
       write(:typical_changed, painted(typical, SMALL_DIFF_BOX, [255, 0, 0, 255]))
       write(:typical_block_changed, painted(typical, BLOCK_DIFF_BOX, [0, 255, 0, 255]))
       write(:typical_resized, typical.crop(0, 0, TYPICAL[0], TYPICAL[1] - 20))
+      # An equal pair with its own file names, so the reporter's cleanup of
+      # this no-difference comparison cannot delete the changed pairs'
+      # annotation images.
+      write(:equal, typical, compression: 6)
+      write(:equal_base, typical, compression: 6)
       write(:large, large, compression: 6)
       write(:large_reencoded, large, compression: 0)
       write(:large_changed, painted(large, LARGE_DIFF_BOX, [255, 0, 255, 255]))
@@ -50,12 +53,14 @@ module SnapDiffBenchmark
       raise "fixture generation did not produce distinct encodings" if File.size(self[:typical]) == File.size(self[:typical_reencoded]) &&
         FileUtils.compare_file(self[:typical], self[:typical_reencoded])
 
-      COLD_ROOTS.times { |i| FileUtils.mkdir_p(cold_root(i)) }
+      cold_roots.times { |i| FileUtils.mkdir_p(cold_root(i)) }
       self
     end
 
     def [](key) = @paths.fetch(key)
 
+    # A directory `Vcs.git_root_for` has never been asked about, so the
+    # lookup is guaranteed to be a cache miss.
     def cold_root(index) = File.join(dir, "cold_roots", index.to_s)
 
     # The small 80x80 comparison pair the gem's own comparison tests use.

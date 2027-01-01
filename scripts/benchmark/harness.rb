@@ -45,6 +45,10 @@ module SnapDiffBenchmark
   # Collects timed scenarios, prints one line per scenario as it lands and
   # renders the whole run as JSON or Markdown.
   class Harness
+    # Marks a scenario that makes no promise about its return value, so
+    # `expect: nil` can mean "the work must return nil".
+    NO_EXPECTATION = Object.new.freeze
+
     attr_reader :results, :iterations, :warmup
 
     def initialize(iterations:, warmup:, deep: false, out: $stdout)
@@ -69,15 +73,23 @@ module SnapDiffBenchmark
 
     # Runs `work` `warmup` times untimed, then `iterations` times timed.
     # A scenario may pass its own counts when one iteration is expensive.
-    def measure(name, iterations: @iterations, warmup: @warmup, &work)
+    #
+    # `expect:` is an equality value or a lambda checked against what the
+    # last run returned. A scenario whose fixture, option or setup silently
+    # changed would otherwise benchmark a fast path it never meant to and
+    # report a meaningless number.
+    def measure(name, expect: NO_EXPECTATION, iterations: @iterations, warmup: @warmup, &work)
       raise ArgumentError, "measure called outside a group" unless @current_group
 
-      warmup.times(&work)
+      value = nil
+      warmup.times { value = work.call }
       samples = Array.new(iterations) do
         started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        work.call
+        value = work.call
         Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
       end
+
+      verify(name, value, expect)
 
       result = Result.new(group: @current_group, name: name, samples: samples)
       @results << result
@@ -93,21 +105,32 @@ module SnapDiffBenchmark
       {"meta" => meta, "results" => results.map(&:to_h)}
     end
 
-    def write_json(path, meta = {})
-      write_file(path, JSON.pretty_generate(to_h(meta)) + "\n")
-    end
+    # Publishes both result files together: the contents are rendered from
+    # the same results, and neither file appears under its final name until
+    # both are fully written.
+    def write_results(json_path:, markdown_path:, meta: {})
+      json_path = File.expand_path(json_path)
+      markdown_path = File.expand_path(markdown_path)
+      [json_path, markdown_path].each { |path| FileUtils.mkdir_p(File.dirname(path)) }
 
-    def write_markdown(path, meta = {})
-      write_file(path, markdown(meta))
+      json_tmp = "#{json_path}.tmp"
+      markdown_tmp = "#{markdown_path}.tmp"
+      File.write(json_tmp, JSON.pretty_generate(to_h(meta)) + "\n")
+      File.write(markdown_tmp, markdown(meta))
+      File.rename(json_tmp, json_path)
+      File.rename(markdown_tmp, markdown_path)
+
+      @out.puts "\nWrote #{json_path}"
+      @out.puts "Wrote #{markdown_path}"
     end
 
     private
 
-    def write_file(path, content)
-      path = File.expand_path(path)
-      FileUtils.mkdir_p(File.dirname(path))
-      File.write(path, content)
-      @out.puts "\nWrote #{path}"
+    def verify(name, value, expect)
+      return if expect.equal?(NO_EXPECTATION)
+
+      ok = expect.respond_to?(:call) ? expect.call(value) : expect == value
+      raise "#{name}: the scenario did not behave as assumed (got #{value.inspect})" unless ok
     end
 
     def row(result)

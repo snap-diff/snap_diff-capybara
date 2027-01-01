@@ -45,6 +45,9 @@ CAPYBARA_DRIVER=cuprite rake test:integration
 
 # Record new baseline screenshots (integration tests)
 RECORD_SCREENSHOTS=1 bin/dtest
+
+# Performance benchmarks (see docs/benchmarks.md)
+rake test:benchmark
 ```
 
 ### Docker testing
