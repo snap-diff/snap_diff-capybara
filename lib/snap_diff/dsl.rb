@@ -9,7 +9,7 @@ require "snap_diff"
 
 # Must NOT require "capybara_screenshot_diff": that would cycle back here via
 # this file's old-path forwarder. Nothing from the v1 trees is required here
-# at all (3.0 readiness): the three requires below used to point at their
+# at all (2.1 readiness): the three requires below used to point at their
 # capybara/screenshot/diff/* forwarders, which made this unit depend on the
 # compatibility tree it is meant to replace.
 # DSL includes Capybara::DSL directly below, so it needs the base gem
@@ -55,7 +55,7 @@ module SnapDiff
     #   Whether to validate the screenshot immediately or delay validation.
     # @option options [Array<Integer>] :crop [left, top, right, bottom] Edge coordinates to crop the screenshot to.
     # @option options [Array<Array<Integer>>] :skip_area Array of [left, top, right, bottom] edge coordinates to ignore.
-    # @option options [Numeric] :tolerance (0.001 for :vips driver) Color tolerance for comparison.
+    # @option options [Numeric] :tolerance (0.001 when the effective driver is vips, `:auto` included) Color tolerance for comparison.
     #   Represents the maximum allowed ratio of different pixels (0.0-1.0 scale).
     # @option options [Numeric] :color_distance_limit Maximum allowed color distance between pixels.
     #   Uses Euclidean RGBA distance (0-510 scale). Mutually exclusive with :perceptual_threshold.

@@ -17,7 +17,7 @@ Stop shipping UI bugs. Take screenshots in your Capybara tests, commit baselines
 >
 > **Two gem names, one gem — new projects should install [`snap_diff-capybara`](https://rubygems.org/gems/snap_diff-capybara).** It is the forward-looking name, matching this repository, and carries byte-identical content to [`capybara-screenshot-diff`](https://rubygems.org/gems/capybara-screenshot-diff) from 2.0.0 on. The older name is not deprecated and keeps working — if you are already on it, there is nothing you must do.
 >
-> **Pin the version, whichever name you use.** `snap_diff-capybara`'s only non-prerelease before 2.0.0 is a `0.0.1` placeholder containing a README and no Ruby files, so an *unpinned* `gem "snap_diff-capybara"` installs an empty gem and fails with `LoadError`. (Unpinned `capybara-screenshot-diff` has the mirror-image trap: it resolves to the 1.x line.) Once 2.0.0 ships, `"~> 2.0"` is the pin for both.
+> **Pin the version, whichever name you use.** Use `"~> 2.0.0"` to stay on the 2.0 line: it resolves to 2.0.0 and later 2.0.x releases, so a `bundle update` cannot pull in 2.1 and its removals.
 >
 > **Install one name, never both** — with both in a Gemfile the gem raises `SnapDiff::DualInstallError` at require time.
 
@@ -27,13 +27,13 @@ Stop shipping UI bugs. Take screenshots in your Capybara tests, commit baselines
 
 ```ruby
 # Gemfile
-gem 'snap_diff-capybara', '2.0.0.beta4'   # current 2.0 prerelease; 2.0.0 final is not out yet
-gem 'ruby-vips'                                 # The image backend. Needs libvips — see Installation below
+gem 'snap_diff-capybara', '~> 2.0.0'   # 2.0.0 is out; '~> 2.0.0' tracks 2.0.x
+gem 'ruby-vips'                        # The image backend. Needs libvips — see Installation below
 ```
 
-Pin the exact prerelease. Bundler never resolves a prerelease from a plain requirement, so
-`'~> 2.0'` fails with `Could not find gem 'snap_diff-capybara (~> 2.0)'` until 2.0.0
-ships. Once it does, `'~> 2.0'` is the pin to use.
+`'~> 2.0.0'` resolves to 2.0.0 and later 2.0.x releases, never 2.1 (a looser `'~> 2.0'`
+would also admit 2.1). Swap in `gem 'capybara-screenshot-diff', '~> 2.0.0'` if you
+already use that name — both publish identical content.
 
 The gem ships no image backend of its own. Add `ruby-vips` (recommended, and the only
 backend from 2.1 on) or `chunky_png` (pure Ruby, no system library, removed in 2.1) — with
@@ -262,7 +262,7 @@ Plug in your own backend (a local VLM, a decision API) with
 Works without a browser — PDFs, generated images, CI artifacts:
 
 ```ruby
-result = Capybara::Screenshot::Diff.compare("baseline.png", "current.png")
+result = SnapDiff.compare("baseline.png", "current.png")
 result.different?    # => true if visually different
 result.quick_equal?  # => true if byte-identical
 ```
@@ -271,8 +271,8 @@ result.quick_equal?  # => true if byte-identical
 
 - **Crop to element:** `screenshot "form", crop: "#main-form"`
 - **Ignore regions:** `screenshot "dashboard", skip_area: [".timestamp"]`
-- **Disable animations:** `Capybara::Screenshot.disable_animations = true`
-- **Set window size:** `Capybara::Screenshot.window_size = [1280, 1024]`
+- **Disable animations:** `SnapDiff.config.disable_animations = true`
+- **Set window size:** `SnapDiff.config.window_size = [1280, 1024]`
 
 ## Handling Flaky Tests
 
@@ -281,10 +281,10 @@ Defaults work for most Rails apps — `blur_active_element`, `hide_caret`, and `
 If screenshots differ between CI and local, set a comparison threshold:
 
 ```ruby
-Capybara::Screenshot::Diff.configure do |screenshot, diff|
-  screenshot.window_size = [1280, 1024]        # consistent viewport
-  diff.perceptual_threshold = 2.0              # ignore anti-aliasing (VIPS only)
-  # or: diff.tolerance = 0.001                 # percentage-based (default for VIPS)
+SnapDiff.configure do |config|
+  config.window_size = [1280, 1024]            # consistent viewport
+  config.perceptual_threshold = 2.0            # ignore anti-aliasing (VIPS only)
+  # or: config.tolerance = 0.001               # percentage-based (default for VIPS)
 end
 ```
 
@@ -307,7 +307,7 @@ Yes. First run saves baselines and always passes. Run tests again to compare aga
 <details>
 <summary><strong>CSS animations make my screenshots flaky</strong></summary>
 
-Enable `Capybara::Screenshot.disable_animations = true` to freeze CSS animations/transitions before each capture. Or use `stability_time_limit: 1` to wait for animations to finish.
+Enable `SnapDiff.config.disable_animations = true` to freeze CSS animations/transitions before each capture. Or use `stability_time_limit: 1` to wait for animations to finish.
 </details>
 
 <details>

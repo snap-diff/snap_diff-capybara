@@ -21,6 +21,15 @@ module SnapDiff
       Utils.find_driver_class_for(driver_option).new
     end
 
+    # The one mapping from a configured name to the backend that actually
+    # runs: `:auto` is the first available driver. Anything that needs to
+    # know which backend a comparison uses -- the documented libvips
+    # tolerance default, for one -- asks HERE, because the configured name
+    # and the backend doing the work are not the same thing.
+    def self.resolve(driver)
+      (driver == :auto) ? AVAILABLE_DRIVERS.first : driver
+    end
+
     # @api private
     #
     # The registry itself, unannounced: driver name => driver class, filled
@@ -71,7 +80,7 @@ module SnapDiff
       result
     end
 
-    # Canonical home of the detected-drivers list (3.0 readiness: it used
+    # Canonical home of the detected-drivers list (2.1 readiness: it used
     # to live only on Capybara::Screenshot::Diff::AVAILABLE_DRIVERS, so
     # `require "snap_diff/drivers"` alone left .available raising
     # NameError). Detection runs HERE, at this file's load, and the legacy

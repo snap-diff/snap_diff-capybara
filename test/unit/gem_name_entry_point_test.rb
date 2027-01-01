@@ -19,7 +19,7 @@ require "tmpdir"
 # matter: minitest absent must load, minitest present must still auto-
 # activate the assertions, which is the documented zero-require Rails path.
 #
-# The v1 gem-name entry (deleted in 3.0) is probed the same way from
+# The v1 gem-name entry (deleted in 2.1) is probed the same way from
 # test/legacy/legacy_entry_point_probe_test.rb, which reuses .probe below.
 class GemNameEntryPointTest < ActiveSupport::TestCase
   LIB = File.expand_path("../../lib", __dir__)

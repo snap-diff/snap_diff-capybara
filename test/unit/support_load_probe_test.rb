@@ -115,7 +115,7 @@ class SupportLoadProbeTest < ActiveSupport::TestCase
   # (CapybaraScreenshotDiff::DSL, Capybara::Screenshot::Os, ...). That is the
   # f89cea2 bug class: the acyclic redesign once narrowed an entry point so
   # consumers lost the DSL, and only one CI matrix leg noticed. Same claim,
-  # canonical names, canonical entries -- so 3.0 keeps the guard.
+  # canonical names, canonical entries -- so 2.1 keeps the guard.
   #
   # Entry-specific on purpose: bare `snap_diff` deliberately carries neither
   # the DSL nor the reporters (see CANONICAL_SURFACE above), so a flat list

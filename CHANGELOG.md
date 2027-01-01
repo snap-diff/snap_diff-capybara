@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v2.0.0] - unreleased
+## [v2.0.0] - 2027-01-01
 
 **The transitional release.** Everything you run today keeps working. 2.0 makes
 `SnapDiff` the canonical namespace, keeps the entire v1 API alongside it as
@@ -46,12 +46,10 @@ kept as history. This entry is the one to read if you are coming from **1.15.1**
 ### Upgrading from 1.15.1: change the version, run your suite
 
 ```ruby
-gem "capybara-screenshot-diff", "2.0.0.beta4"   # current 2.0 prerelease; 2.0.0 final is not out yet
+gem "capybara-screenshot-diff", "~> 2.0.0"   # or "snap_diff-capybara", "~> 2.0.0" — same content
 ```
 
-Pin the exact prerelease until 2.0.0 ships: Bundler never resolves a prerelease from a plain
-requirement, so `"~> 2.0"` fails with `Could not find gem 'capybara-screenshot-diff (~> 2.0)'`.
-From 2.0.0 on, `"~> 2.0"` is the pin.
+`"~> 2.0.0"` is the pin for both gem names: it stays on 2.0.x and does not resolve 2.1.
 
 That is the whole migration. `screenshot`, `assert_matches_screenshot` and
 `capture_screenshot` are unchanged. Your `Capybara::Screenshot::Diff.configure`
@@ -639,7 +637,7 @@ canonical API.
 ### Internal
 - A test now mechanically enforces that the legacy namespace trees contain only
   requires, aliases, and one-line forwarders — no real logic — so removing them
-  in 3.0 is a deletion, not a refactor
+  in 2.1 is a deletion, not a refactor
   ([#229](https://github.com/snap-diff/snap_diff-capybara/pull/229),
   [#230](https://github.com/snap-diff/snap_diff-capybara/pull/230))
 - Release workflow is idempotent on re-run; config default-eval timing is
