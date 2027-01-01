@@ -317,7 +317,6 @@ class LegacyDeletionTest < ActiveSupport::TestCase
       "BUNDLE_GEMFILE" => File.join(tree, "gems.rb"),
       "SNAP_DIFF_DELETED_TREE" => "1",
       "SNAP_DIFF_DELETED_TREE_DIR" => tree,
-      "CI" => nil,
       "COVERAGE" => nil
     }
     stdin, output, wait_thr = Open3.popen2e(
