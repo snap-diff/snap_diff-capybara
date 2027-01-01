@@ -15,6 +15,7 @@ module SnapDiff
 
     @git_roots = {}
     @git_roots_lock = Mutex.new
+    @checkout_locks = Array.new(16) { Mutex.new }
 
     def self.checkout_vcs(root, screenshot_path, checkout_path)
       root_path = root.to_s
@@ -22,7 +23,20 @@ module SnapDiff
       return false unless git_root
 
       vcs_file_path = Pathname.new(screenshot_path).expand_path.relative_path_from(Pathname.new(git_root)).to_s
+      checkout_lock_for(checkout_path).synchronize do
+        checkout_from_vcs(root_path, vcs_file_path, checkout_path)
+      end
+    end
 
+    # Per destination path, not global: two different screenshots may check
+    # out in parallel, while one destination must not be published/deleted
+    # by two callers at once.
+    def self.checkout_lock_for(checkout_path)
+      @checkout_locks[checkout_path.to_s.hash % @checkout_locks.size]
+    end
+    private_class_method :checkout_lock_for
+
+    def self.checkout_from_vcs(root_path, vcs_file_path, checkout_path)
       if SnapDiff.config.use_lfs
         # Unique per call: two threads checking out the same baseline must
         # not share (or delete) each other's temp files, and the destination
@@ -34,6 +48,9 @@ module SnapDiff
         shown = system(GIT_ENV, "git", "-C", root_path, "show", "HEAD:#{vcs_file_path}", out: show_path, err: File::NULL)
         unless shown
           File.delete(show_path) if File.exist?(show_path)
+          # A stale checkout file from an earlier interrupted run must not be
+          # mistaken for a baseline by ScreenshotMatcher#need_to_compare?.
+          checkout_path.delete if checkout_path.exist?
           return false
         end
 
@@ -60,6 +77,7 @@ module SnapDiff
 
       true
     end
+    private_class_method :checkout_from_vcs
 
     # `git rev-parse --show-toplevel` costs a process spawn (~6ms) and used to
     # run once per screenshot -- 200 screenshots, 200 spawns, all answering the
