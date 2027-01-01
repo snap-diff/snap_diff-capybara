@@ -493,9 +493,26 @@ class HTMLReporterTest < ActiveSupport::TestCase
     entry = manifest.fetch("entries").sole
     assert_equal 1, manifest.fetch("version")
     assert_equal %w[index changed], entry.values_at("name", "status")
-    assert_equal reporter.send(:display_path, assertion.compare.image_path), entry["path"]
+    assert_equal reporter.send(:repo_path, assertion.compare.image_path), entry["path"]
     assert_no_match(/\.base\.png\z/, entry["path"])
     assert_equal assertion.compare.image_path.to_s, (@output_dir / entry["file"]).realpath.to_s
+  end
+
+  test "the manifest path is relative to the git checkout root when the project is nested" do
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    path = @output_dir / "screenshots/signup.png"
+    path.dirname.mkpath
+    FileUtils.cp(File.expand_path("a.png", TEST_IMAGES_DIR), path)
+    original_root = SnapDiff.config.root
+    SnapDiff.config.root = @output_dir
+    @restore_root ||= -> { SnapDiff.config.root = original_root }
+    SnapDiff::Vcs.stub(:git_root_for, @output_dir.parent.to_s) do
+      reporter.record([SnapDiff::ScreenshotAssertion.new("signup", path: path)])
+      reporter.finalize
+    end
+
+    entry = manifest.fetch("entries").sole
+    assert_equal "#{@output_dir.basename}/screenshots/signup.png", entry["path"]
   end
 
   test "the manifest lists a new capture with its status" do
@@ -557,6 +574,32 @@ class HTMLReporterTest < ActiveSupport::TestCase
     reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
     reporter.record([build_passing_assertion("ok")])
     reporter.finalize
+
+    assert_not (@output_dir / "snap_diff_manifest.json").exist?
+  end
+
+  test "a changed capture stays in the manifest when the report could not render it" do
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    assertion = build_failing_assertion("broken")
+    reporter.define_singleton_method(:failure_details) { |_compare| raise "boom" }
+
+    capture_io { reporter.record([assertion]) }
+    reporter.finalize
+
+    entry = manifest.fetch("entries").sole
+    assert_equal %w[broken changed], entry.values_at("name", "status")
+    assert_equal assertion.compare.image_path.to_s, (@output_dir / entry["file"]).realpath.to_s
+  end
+
+  test "a passing run removes a manifest left by an earlier run" do
+    failing = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    failing.record([build_failing_assertion("index")])
+    failing.finalize
+    assert (@output_dir / "snap_diff_manifest.json").exist?
+
+    passing = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    passing.record([build_passing_assertion("index")])
+    assert_nil passing.finalize
 
     assert_not (@output_dir / "snap_diff_manifest.json").exist?
   end

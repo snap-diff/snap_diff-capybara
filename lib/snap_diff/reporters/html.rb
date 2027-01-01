@@ -10,6 +10,7 @@ require "shellwords"
 # SnapDiff::Reporting.
 require "snap_diff/reporting"
 require "snap_diff/config"
+require "snap_diff/vcs"
 
 module SnapDiff
   module Reporters
@@ -46,7 +47,7 @@ module SnapDiff
             # the screenshot.
             error = "#{e.class}: #{e.message}"
             warn "[snap_diff] HTML report: could not render '#{assertion.name}' (#{error})"
-            {name: assertion.name, status: status.to_s, error: error}
+            unrendered_entry(assertion, status, error)
           end
 
           total += 1 unless status == :new
@@ -63,7 +64,10 @@ module SnapDiff
       def finalize
         @mutex.synchronize do
           return if @finalized
-          return if entries.empty?
+          if entries.empty?
+            remove_manifest
+            return
+          end
 
           write_report
           @finalized = true
@@ -160,6 +164,18 @@ module SnapDiff
         end
       end
 
+      # A report bug must not drop a capture a reviewer may accept: keep the
+      # accept paths the rendered entry never got to carry.
+      def unrendered_entry(assertion, status, error)
+        entry = {name: assertion.name, status: status.to_s, error: error}
+        capture = (status == :new) ? assertion.path : assertion.compare&.image_path
+        accept = accept_paths(capture)
+        entry[:accept] = accept if accept
+        entry
+      rescue
+        entry
+      end
+
       # Build a report entry from a comparison, omitting unavailable images and metrics.
       def compared_entry_for(name, compare)
         {
@@ -248,7 +264,21 @@ module SnapDiff
       def accept_paths(capture)
         return unless capture && File.exist?(capture)
 
-        {"path" => display_path(capture), "file" => Pathname(capture).expand_path.relative_path_from(output_path.dirname.expand_path).to_s}
+        {"path" => repo_path(capture), "file" => Pathname(capture).expand_path.relative_path_from(output_path.dirname.expand_path).to_s}
+      end
+
+      # The path a reviewer commits from the repository root: relative to
+      # the git checkout when the project sits inside one, otherwise the
+      # project-root path the report itself names.
+      def repo_path(path)
+        root = SnapDiff.config.root
+        git_root = root && SnapDiff::Vcs.git_root_for(root.to_s)
+        return display_path(path) unless git_root
+
+        relative = Pathname(path).expand_path.relative_path_from(Pathname.new(git_root)).to_s
+        relative.start_with?("..") ? path.to_s : relative
+      rescue
+        display_path(path)
       end
 
       def resolve_image(path)
@@ -276,8 +306,16 @@ module SnapDiff
       def write_manifest
         accepted = entries.select { |entry| %w[changed new].include?(entry[:status]) && entry[:accept] }
         manifest = accepted.map { |entry| {"name" => entry[:name], "status" => entry[:status]}.merge(entry[:accept]) }
-        File.write(output_path.dirname / "snap_diff_manifest.json", JSON.pretty_generate("version" => 1, "entries" => manifest))
+        File.write(manifest_path, JSON.pretty_generate("version" => 1, "entries" => manifest))
       end
+
+      # A passing run writes no report, so a manifest left from an earlier
+      # run would keep offering captures that no longer differ.
+      def remove_manifest
+        manifest_path.delete if manifest_path.exist?
+      end
+
+      def manifest_path = output_path.dirname / "snap_diff_manifest.json"
     end
   end
 end

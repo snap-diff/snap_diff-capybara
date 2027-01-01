@@ -205,8 +205,8 @@ git commit -m "chore: update screenshot baselines"
 ```
 
 With the [recommended `.gitignore`](../README.md#quick-start-5-minutes) in place, `git add
-doc/screenshots/` stages only the baselines — the `.diff.png` / `.base.png` artifacts are
-ignored.
+doc/screenshots/` stages only the baselines — the `.diff.png` / `.base.png` artifacts and
+`snap_diff_manifest.json` are ignored.
 
 Or add a workflow that maintainers can trigger manually:
 
