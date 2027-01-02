@@ -555,6 +555,7 @@ class HTMLReporterTest < ActiveSupport::TestCase
     capture_new_screenshot(reporter, "signup")
     reporter.finalize
 
+    assert_equal %w[index signup], manifest.fetch("entries").map { |entry| entry["name"] }
     manifest.fetch("entries").each do |entry|
       assert_equal %w[name status path file], entry.keys
     end

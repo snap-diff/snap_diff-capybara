@@ -323,7 +323,7 @@ module SnapDiff
           %w[changed new].include?(entry[:status]) && entry[:accept] && capture_exists?(entry[:accept])
         end
         manifest = accepted.map { |entry| {"name" => entry[:name], "status" => entry[:status]}.merge(entry[:accept]) }
-          .sort_by { |entry| entry.values_at("name", "status", "path") }
+          .sort_by { |entry| entry.values_at("name", "status", "path", "file").map(&:to_s) }
         File.write(manifest_path, JSON.pretty_generate("version" => 1, "entries" => manifest))
         entries.each { |entry| entry.delete(:accept) }
       end
