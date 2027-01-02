@@ -89,7 +89,7 @@ runs:
 
     - name: Find existing PR comment
       if: inputs.pr-comment == 'true' && github.event_name == 'pull_request'
-      # Pinned to v4.0.1 (2026-12-24) so the job's write token never runs mutable tag code.
+      # Pinned to the v4.0.1 release commit (2026-12-24) instead of the mutable v4 tag.
       uses: peter-evans/find-comment@7bb51b3866e660a7eb06e08a0cf7d91463c82b67
       id: find-comment
       with:
