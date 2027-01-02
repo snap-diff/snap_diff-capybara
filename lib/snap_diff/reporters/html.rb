@@ -314,13 +314,18 @@ module SnapDiff
       end
 
       # What a reviewer page may accept: the captures that differ or are new
-      # and are still on disk when the report is written.
+      # and are still on disk when the report is written. Entries are sorted
+      # so the file is byte-identical across runs and fork-merge orderings;
+      # the internal :accept metadata is dropped afterwards so it does not
+      # linger in the reporter's entries once the manifest is written.
       def write_manifest
         accepted = entries.select do |entry|
           %w[changed new].include?(entry[:status]) && entry[:accept] && capture_exists?(entry[:accept])
         end
         manifest = accepted.map { |entry| {"name" => entry[:name], "status" => entry[:status]}.merge(entry[:accept]) }
+          .sort_by { |entry| entry.values_at("name", "status", "path", "file").map(&:to_s) }
         File.write(manifest_path, JSON.pretty_generate("version" => 1, "entries" => manifest))
+        entries.each { |entry| entry.delete(:accept) }
       end
 
       def capture_exists?(accept)

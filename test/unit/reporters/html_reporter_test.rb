@@ -541,6 +541,27 @@ class HTMLReporterTest < ActiveSupport::TestCase
     assert_equal 2, manifest.fetch("entries").size
   end
 
+  test "the manifest entries are sorted deterministically regardless of recording order" do
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    %w[zeta alpha middle].each { |name| capture_new_screenshot(reporter, name) }
+    reporter.finalize
+
+    assert_equal %w[alpha middle zeta], manifest.fetch("entries").map { |entry| entry["name"] }
+  end
+
+  test "the manifest entries carry no internal :accept metadata and it does not linger" do
+    reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
+    reporter.record([build_failing_assertion("index")])
+    capture_new_screenshot(reporter, "signup")
+    reporter.finalize
+
+    assert_equal %w[index signup], manifest.fetch("entries").map { |entry| entry["name"] }
+    manifest.fetch("entries").each do |entry|
+      assert_equal %w[name status path file], entry.keys
+    end
+    assert_empty reporter.entries.select { |entry| entry.key?(:accept) }
+  end
+
   test "the manifest leaves out re-recorded entries and entries with no capture on disk" do
     reporter = SnapDiff::Reporters::HTML.new(output_path: @output_path)
     reporter.record([build_rerecorded_assertion("accepted")])

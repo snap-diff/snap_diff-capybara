@@ -58,4 +58,12 @@ class GemspecPackagingTest < ActiveSupport::TestCase
     runtime = spec.dependencies.select { |dependency| dependency.type == :runtime }
     assert_equal ["capybara", "ruby-vips"], runtime.map(&:name)
   end
+
+  # gems.rb pins the tested floor at >= 3.26; the gemspec must not advertise
+  # a lower Capybara version than CI actually exercises.
+  test "capybara requirement matches the tested floor" do
+    capybara = spec.dependencies.find { |dependency| dependency.name == "capybara" }
+
+    assert_equal Gem::Requirement.new(">= 3.26", "< 4"), capybara.requirement
+  end
 end

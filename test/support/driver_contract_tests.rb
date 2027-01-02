@@ -183,8 +183,8 @@ module DriverContractTests
         :a,
         :d,
         skip_area: [
-          Region.from_edge_coordinates(9, 0, 11, 80),
-          Region.from_edge_coordinates(79, 79, 80, 80)
+          SnapDiff::Region.from_edge_coordinates(9, 0, 11, 80),
+          SnapDiff::Region.from_edge_coordinates(79, 79, 80, 80)
         ]
       )
       assert_not comp.different?
@@ -195,8 +195,8 @@ module DriverContractTests
         :a,
         :d,
         skip_area: [
-          Region.from_edge_coordinates(79, 79, 80, 80),
-          Region.from_edge_coordinates(78, 78, 80, 80)
+          SnapDiff::Region.from_edge_coordinates(79, 79, 80, 80),
+          SnapDiff::Region.from_edge_coordinates(78, 78, 80, 80)
         ]
       )
       assert comp.different?

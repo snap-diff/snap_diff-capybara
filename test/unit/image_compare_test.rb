@@ -83,7 +83,7 @@ class SkipAreaMasksVcsBaselineTest < ActiveSupport::TestCase
   include DSLStub
 
   test "#different? masks the VCS-checked-out baseline, not just the new screenshot" do
-    full_image_region = Region.from_edge_coordinates(0, 0, 80, 80)
+    full_image_region = SnapDiff::Region.from_edge_coordinates(0, 0, 80, 80)
     comparison = make_comparison(:a, :c, destination: "skip_area_vcs_baseline", skip_area: [full_image_region])
 
     refute_predicate comparison, :different?

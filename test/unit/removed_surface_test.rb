@@ -84,6 +84,7 @@ class RemovedSurfaceTest < ActiveSupport::TestCase
   # SnapDiff (snap_diff/compat.rb), pinned by compat_surface_test. What is
   # listed here is the machinery those names used to carry.
   REMOVED_CONSTANTS = %w[
+    Region
     SnapDiff::Deprecation
     SnapDiff::Removal
     SnapDiff::Driver

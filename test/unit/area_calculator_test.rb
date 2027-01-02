@@ -16,24 +16,24 @@ class AreaCalculatorTest < ActiveSupport::TestCase
     end
 
     test "#calculate_skip_area returns intersecting regions when skip areas overlap with crop area" do
-      skip_area = [Region.new(50, 50, 150, 150)]
-      crop_area = Region.new(0, 0, 200, 200)
+      skip_area = [SnapDiff::Region.new(50, 50, 150, 150)]
+      crop_area = SnapDiff::Region.new(0, 0, 200, 200)
       calculator = SnapDiff::AreaCalculator.new(crop_area, skip_area)
 
       result = calculator.calculate_skip_area
 
-      assert_equal [Region.new(50, 50, 150, 150)], result
+      assert_equal [SnapDiff::Region.new(50, 50, 150, 150)], result
     end
   end
 
   class InitializationTest < self
     test "#initialize handles Region objects for skip areas correctly" do
-      skip_area = [Region.new(0, 0, 100, 100)]
-      crop_area = Region.new(0, 0, 200, 200)
+      skip_area = [SnapDiff::Region.new(0, 0, 100, 100)]
+      crop_area = SnapDiff::Region.new(0, 0, 200, 200)
 
       calculator = SnapDiff::AreaCalculator.new(crop_area, skip_area)
 
-      assert_equal [Region.new(0, 0, 100, 100)], calculator.calculate_skip_area
+      assert_equal [SnapDiff::Region.new(0, 0, 100, 100)], calculator.calculate_skip_area
     end
 
     test "#initialize converts array coordinates to Region objects" do
@@ -44,7 +44,7 @@ class AreaCalculatorTest < ActiveSupport::TestCase
       result = calculator.calculate_skip_area
 
       assert_equal 1, result.size
-      assert_kind_of Region, result.first
+      assert_kind_of SnapDiff::Region, result.first
       assert_equal [0, 0, 100, 100],
         [result.first.left, result.first.top, result.first.right, result.first.bottom]
     end
