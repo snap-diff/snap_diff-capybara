@@ -95,27 +95,34 @@ bundle exec standardrb --fix
 
 ## CI: a green PR does not always mean a green master
 
-CI is tiered to stay inside free-tier Actions minutes. Both workflows are
-**path-filtered**: `Test` runs only for changes to Ruby files, gemfiles, the
-gemspec, `gems.rb`, or the workflows/actions themselves, and `Lint` only for
-Ruby and YAML files. A push touching none of those (docs, images, fixtures)
-triggers nothing, so neither PRs nor `master` get a CI verdict for it.
+CI is tiered to stay inside free-tier Actions minutes and lives in one
+workflow, `.github/workflows/test.yml`, so `CI Gate` can be a single required
+check covering both tests and lint. On `master` the `Test` push trigger is
+**path-filtered** (Ruby files, gemfiles, the gemspec, `gems.rb`, the
+workflows/actions, README, docs), so a push touching none of those triggers
+nothing. On pull requests the filter lives in the `Relevant paths` job
+instead: a PR touching only files outside the filter (say `CONTRIBUTING.md`)
+still gets a `CI Gate` pass — a path-filtered trigger would leave the required
+check pending and block the merge — while `Test`, the `compat` lane and
+`Ruby & YAML` lint skip. (`README.md` and `docs/**` are inside the filter, so
+those changes still run the suite.)
 
-What runs where, when the path filters match:
+What runs where:
 
 | Trigger | Jobs |
 |---------|------|
-| Every matching PR push and `master` push | `Test` (full suite, Ruby 4.0 / Rails 8.1, vips, coverage, failure screenshots) and `CI Gate` |
-| Every matching PR push | `Lint` (Standard Ruby + yamllint) — `master` pushes do not re-lint |
-| Matching `master` push only | `Test Ruby & Rails (compat)` — three cells: Ruby 3.2/7.1 (the gemspec floor), 3.4/7.2, 3.4/8.0 |
-| PR carrying the **`full-ci`** label | the full `Test Ruby & Rails` matrix (13 cells, including the experimental edge cell and Ruby 3.2), `Test Drivers` (6 cells), `Test JRuby` |
+| Every PR push (unfiltered) | `Relevant paths` (~15 s), then `Test` and the `compat` lane (Ruby/gemfile/workflow change or `full-ci`), `Ruby & YAML` lint (Ruby/YAML change), then `CI Gate` |
+| Every matching `master` push | `Test` (full suite, Ruby 4.0 / Rails 8.1, vips, coverage, failure screenshots), `Test Ruby & Rails (compat)` — three cells: Ruby 3.2/7.1 (the gemspec floor), 3.4/7.2, 3.4/8.0 — and `CI Gate` |
+| PR carrying the **`full-ci`** label | the full `Test Ruby & Rails` matrix (13 cells, including the experimental edge cell and Ruby 3.2), `Test Drivers` (6 cells), `Test JRuby`; the `compat` lane is skipped because the full matrix already contains those cells |
 | Weekly cron and manual dispatch | the full matrix, `Test Drivers`, `Test JRuby`, and `Test Report Upload` (dispatch only) |
 
-**A pull request therefore runs only the critical jobs** — Lint, `Test` and the
-gate — so the full version matrix, the driver matrix and JRuby do not run on
-it. The slim `compat` lane on `master` catches breakage of a supported
-Ruby/Rails floor on the merge; everything else waits for the weekly drift run
-unless you ask for it.
+**A green PR now means the same thing as a green `master` push**: a pull
+request runs every job a merge to `master` runs — `Test` and the three-cell
+`compat` lane, plus `Ruby & YAML` lint, which only PRs run — so a
+Ruby/Rails-floor breakage shows up on the PR instead of on `master`. The
+`compat` lane costs about two machine-minutes per cell, and superseded pushes
+are cancelled. The full version matrix, the driver matrix and JRuby stay off
+ordinary PRs and wait for the weekly drift run unless you ask for them.
 
 **Add `full-ci` by hand** when a change is version-sensitive and you want the
 answer before merging rather than after: anything conditional on `defined?`,
@@ -129,8 +136,18 @@ separate minimal-setup job exists anymore.
 The full matrix is a **13-cell set** (the 3×4 cross product minus Ruby 4.0 ×
 Rails 7.1, plus the Ruby 4.0 edge-Rails cell and a Ruby 3.2 / Rails 7.1 floor
 cell, ~36 min) and only runs on the weekly cron, dispatch or `full-ci`; the
-`master` compat lane keeps three representative pairs (~8 min). Combinations
-outside both are not proven on every merge; that is the trade.
+compat lane keeps three representative pairs and runs on PRs as well as
+`master` (~2 min per cell, in parallel after `Test`). Combinations outside
+both are not proven on every merge; that is the trade.
+
+**Branch protection:** require the single **`CI Gate`** check on `master`.
+Its name does not change when the matrix changes shape, it passes when the
+optional tiers are skipped, and it reports on every PR — including docs-only
+ones — because path skipping happens inside the workflow. It also covers lint,
+so there is no second required check to keep in sync. A merge queue would need
+a `merge_group` trigger added to `test.yml`, with the `test` job's
+`pull-requests: write` and `id-token: write` permissions restricted for that
+event, since queued fork code would otherwise run with them.
 
 Two things about reading CI results here:
 
