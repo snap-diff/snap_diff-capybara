@@ -26,10 +26,6 @@ on:
     # Weekly full-matrix drift check on master, quiet slot.
     - cron: '0 6 * * 1'
   workflow_dispatch:
-  # Merge queue: entries re-run the PR matrix (test + compat lane) on the
-  # queued merge before it lands, so branch protection can gate on CI Gate
-  # without putting the full matrix on every PR push.
-  merge_group:
 
 env:
   BUNDLE_GEMFILE: gemfiles/rails81_gems.rb
@@ -46,21 +42,21 @@ env:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  # A merge-queue entry must run to completion; cancelling it leaves the queue
-  # without a verdict.
-  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
+  cancel-in-progress: true
 
 jobs:
   # Path filter moved out of the pull_request trigger so `CI Gate` always
   # reports: a required check whose workflow never ran stays pending forever.
-  # Prints `run` for the expensive jobs; anything but a PR (master push,
-  # merge queue, cron, dispatch) always runs, and `full-ci` forces a run.
+  # `run` gates the test suite, `lint` gates Standard Ruby + yamllint.
+  # Anything but a PR (master push, cron, dispatch) always runs the suite;
+  # only PRs lint, as before, and `full-ci` forces a run.
   changes:
     name: Relevant paths
     runs-on: ubuntu-latest
     timeout-minutes: 2
     outputs:
       run: ${{ steps.filter.outputs.run }}
+      lint: ${{ steps.filter.outputs.lint }}
     steps:
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
@@ -76,20 +72,56 @@ jobs:
         run: |
           if [ "$EVENT_NAME" != "pull_request" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "lint=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if grep -qw 'full-ci' <<< "$LABELS"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "lint=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          relevant='(\.gemfile$|\.rb$|^[^/]*\.gemspec$|^gems\.rb$|^\.github/(workflows|actions)/'
-          relevant="$relevant|^Gemfile|^README\.md$|^docs/)"
+          code='(\.gemfile$|\.rb$|^[^/]*\.gemspec$|^gems\.rb$|^\.github/(workflows|actions)/'
+          code="$code|^Gemfile|^README\.md$|^docs/)"
+          lint='(\.rb$|\.yml$|^\.github/(workflows|actions)/)'
           changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -Ev '^bin/' || true)
-          if grep -Eq "$relevant" <<< "$changed"; then
+          if grep -Eq "$code" <<< "$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
+          if grep -Eq "$lint" <<< "$changed"; then
+            echo "lint=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "lint=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Lint lives here rather than in its own workflow so `CI Gate` is a single
+  # required check that also covers it: a separate path-filtered workflow
+  # would leave its check pending on docs-only PRs and could fail without
+  # failing the gate.
+  lint:
+    name: Ruby & YAML
+    needs: [ changes ]
+    if: needs.changes.outputs.lint == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+          bundler-cache: true
+
+      - name: Run Standard Ruby linter
+        run: bin/standardrb --no-fix --fail-fast
+
+      - name: Run Yaml linter
+        run: |
+          sudo apt-get install --fix-missing -qq --no-install-recommends yamllint
+          yamllint ./
 
   # The one gate that runs on every PR and master push: the full suite on the
   # current pair (Ruby 4.0 / Rails 8.1, vips), with coverage and skipped tests
@@ -200,16 +232,16 @@ jobs:
 
   # Cheap compatibility cover: one cell on the oldest supported pair (Ruby 3.2
   # is the gemspec floor) and two mid-span pairs, so a supported Ruby/Rails
-  # floor breaks on the PR rather than on master. It runs wherever the master
-  # push matrix runs (PR pushes, master pushes and merge-queue entries), so a
-  # green PR has exercised exactly the cells a merge will run -- when this lane
-  # was master-only, both recent red master runs came from these cells. The
-  # full cross product stays on the weekly drift check, dispatch and 'full-ci'.
+  # floor breaks on the PR rather than on master. It runs on PR pushes and
+  # master pushes alike, so a green PR has exercised exactly the cells a merge
+  # will run -- when this lane was master-only, both recent red master runs
+  # came from these cells. A `full-ci` PR already runs these cells through the
+  # full matrix, so this lane steps aside there.
   matrix-compat:
     name: Test Ruby & Rails (compat)
     if: >
-      github.event_name == 'pull_request' ||
-      github.event_name == 'merge_group' ||
+      (github.event_name == 'pull_request' &&
+        !contains(github.event.pull_request.labels.*.name, 'full-ci')) ||
       (github.event_name == 'push' && github.ref == 'refs/heads/master')
     needs: [ test ]
     runs-on: ubuntu-latest
@@ -391,7 +423,7 @@ jobs:
     # matrix changes shape. `skipped` passes -- the expensive tiers are off by
     # default.
     if: always()
-    needs: [ changes, test, matrix-compat, matrix, matrix-jruby, matrix-capybara-driver ]
+    needs: [ changes, lint, test, matrix-compat, matrix, matrix-jruby, matrix-capybara-driver ]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
