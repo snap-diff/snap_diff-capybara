@@ -101,9 +101,11 @@ check covering both tests and lint. On `master` the `Test` push trigger is
 **path-filtered** (Ruby files, gemfiles, the gemspec, `gems.rb`, the
 workflows/actions, README, docs), so a push touching none of those triggers
 nothing. On pull requests the filter lives in the `Relevant paths` job
-instead: a docs-only PR still gets a `CI Gate` pass (a path-filtered trigger
-would leave the required check pending and block the merge), while `Test`,
-the `compat` lane and `Ruby & YAML` lint skip.
+instead: a PR touching only files outside the filter (say `CONTRIBUTING.md`)
+still gets a `CI Gate` pass — a path-filtered trigger would leave the required
+check pending and block the merge — while `Test`, the `compat` lane and
+`Ruby & YAML` lint skip. (`README.md` and `docs/**` are inside the filter, so
+those changes still run the suite.)
 
 What runs where:
 
