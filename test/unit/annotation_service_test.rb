@@ -20,7 +20,7 @@ class AnnotationServiceTest < ActiveSupport::TestCase
 
   test "#annotate_and_save_images writes annotated and heatmap images" do
     skip "VIPS not present. Skipping VIPS driver tests." unless defined?(Vips)
-    driver = SnapDiff::Drivers::VipsDriver.new
+    driver = default_driver
     comparison = build_comparison_for(driver, "a.png", "b.png")
     service = SnapDiff::AnnotationService.new(driver.find_difference_region(comparison))
 
@@ -31,7 +31,7 @@ class AnnotationServiceTest < ActiveSupport::TestCase
 
   test "#clean_tmp_files removes annotated and heatmap images" do
     skip "VIPS not present. Skipping VIPS driver tests." unless defined?(Vips)
-    driver = SnapDiff::Drivers::VipsDriver.new
+    driver = default_driver
     comparison = build_comparison_for(driver, "a.png", "b.png")
     service = SnapDiff::AnnotationService.new(driver.find_difference_region(comparison))
     service.annotate_and_save_images
@@ -47,7 +47,7 @@ class AnnotationServiceTest < ActiveSupport::TestCase
 
   test "#save_annotation_for bakes in a visibly different image when a skip_area is set" do
     skip "VIPS not present. Skipping VIPS driver tests." unless defined?(Vips)
-    driver = SnapDiff::Drivers::VipsDriver.new
+    driver = default_driver
     new_image = driver.from_file(TEST_IMAGES_DIR.join("a.png"))
     base_image = driver.from_file(TEST_IMAGES_DIR.join("b.png"))
 

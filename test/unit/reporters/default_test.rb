@@ -16,7 +16,7 @@ class DefaultReporterTest < ActiveSupport::TestCase
   end
 
   test "for vips driver generates heatmap diff file" do
-    driver = SnapDiff::Drivers::VipsDriver.new
+    driver = default_driver
     comparison = build_comparison_for(driver, "a.png", "b.png")
     reporter = SnapDiff::Reporters::Default.new(driver.find_difference_region(comparison))
 
@@ -26,7 +26,7 @@ class DefaultReporterTest < ActiveSupport::TestCase
   end
 
   test "#clean_tmp_files removes heatmap diff along with other diff artifacts" do
-    driver = SnapDiff::Drivers::VipsDriver.new
+    driver = default_driver
     comparison = build_comparison_for(driver, "a.png", "b.png")
     reporter = SnapDiff::Reporters::Default.new(driver.find_difference_region(comparison))
     reporter.generate
@@ -45,7 +45,7 @@ class DefaultReporterTest < ActiveSupport::TestCase
   # green while every passing comparison leaked the previous run's diff
   # artifacts, which the next run then reports as stale output.
   test "#generate removes the previous run's diff artifacts when the images are equal" do
-    driver = SnapDiff::Drivers::VipsDriver.new
+    driver = default_driver
     reporter = SnapDiff::Reporters::Default.new(driver.find_difference_region(build_comparison_for(driver, "a.png", "b.png")))
     reporter.generate # a.png vs b.png differ: writes the artifacts
 
@@ -68,7 +68,7 @@ class DefaultReporterTest < ActiveSupport::TestCase
   end
 
   test "failure message reports metrics without leaking image objects" do
-    driver = SnapDiff::Drivers::VipsDriver.new
+    driver = default_driver
     comparison = build_comparison_for(driver, "a.png", "b.png")
     difference = driver.find_difference_region(comparison)
     difference.meta[:difference_level] = 0.42
@@ -86,7 +86,7 @@ class DefaultReporterTest < ActiveSupport::TestCase
   # `area_size` on its own and a bare four-number `region` were the two
   # things readers could not interpret.
   test "failure message gives the changed area a denominator and the region its interpretation" do
-    driver = SnapDiff::Drivers::VipsDriver.new
+    driver = default_driver
     difference = driver.find_difference_region(build_comparison_for(driver, "a.png", "b.png", tolerance: 0.001))
 
     message = SnapDiff::Reporters::Default.new(difference).generate
@@ -99,7 +99,7 @@ class DefaultReporterTest < ActiveSupport::TestCase
   # VCR's error restates the config it applied; half of "why did this fail?"
   # is answered by the threshold the comparison was judged against.
   test "failure message states the thresholds that were applied" do
-    driver = SnapDiff::Drivers::VipsDriver.new
+    driver = default_driver
     difference = driver.find_difference_region(
       build_comparison_for(driver, "a.png", "b.png", tolerance: 0.001, color_distance_limit: 20)
     )
@@ -110,7 +110,7 @@ class DefaultReporterTest < ActiveSupport::TestCase
   end
 
   test "failure message says so when no threshold was configured" do
-    driver = SnapDiff::Drivers::VipsDriver.new
+    driver = default_driver
     difference = driver.find_difference_region(build_comparison_for(driver, "a.png", "b.png"))
 
     message = SnapDiff::Reporters::Default.new(difference).generate
@@ -119,7 +119,7 @@ class DefaultReporterTest < ActiveSupport::TestCase
   end
 
   test "failure message labels every artifact it lists" do
-    driver = SnapDiff::Drivers::VipsDriver.new
+    driver = default_driver
     comparison = build_comparison_for(driver, "a.png", "b.png")
     FileUtils.cp(TEST_IMAGES_DIR.join("a.png"), comparison.new_image_path)
     FileUtils.cp(TEST_IMAGES_DIR.join("b.png"), comparison.base_image_path)
@@ -136,7 +136,7 @@ class DefaultReporterTest < ActiveSupport::TestCase
 
   # Issue #260: the message must never name a file that is not on disk.
   test "failure message omits artifacts that were never written" do
-    driver = SnapDiff::Drivers::VipsDriver.new
+    driver = default_driver
     comparison = build_comparison_for(driver, "a.png", "b.png")
     reporter = SnapDiff::Reporters::Default.new(driver.find_difference_region(comparison))
 
@@ -148,7 +148,7 @@ class DefaultReporterTest < ActiveSupport::TestCase
   end
 
   test "artifact paths are printed relative to the configured root, absolute when outside it" do
-    driver = SnapDiff::Drivers::VipsDriver.new
+    driver = default_driver
     comparison = build_comparison_for(driver, "a.png", "b.png")
     reporter = SnapDiff::Reporters::Default.new(driver.find_difference_region(comparison))
 
@@ -171,7 +171,7 @@ class DefaultReporterTest < ActiveSupport::TestCase
     %w[header.diff.png header.base.diff.png header.heatmap.diff.png].each { |stale| FileUtils.touch(@_tmpdir / stale) }
 
     with_config_root(@_tmpdir) do
-      assert_equal <<~MESSAGE.chomp, SnapDiff::Comparison.new(new, base).processed.error_message
+      assert_equal <<~MESSAGE.chomp, SnapDiff::Comparison.new(new, base, default_comparison_options).processed.error_message
         Dimensions have changed: 80x80 => 80x60
           baseline: header.base.png
           actual:   header.png

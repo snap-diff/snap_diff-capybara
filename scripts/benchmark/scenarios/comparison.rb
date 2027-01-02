@@ -11,12 +11,11 @@ module SnapDiffBenchmark
     # the default reporter, which writes the annotated diff, annotated base
     # and heatmap images.
     module Comparison
-      VIPS = {driver: :vips}.freeze
+      VIPS = {}.freeze
 
       def self.run(harness, fixtures)
         typical_pair(harness, fixtures)
         large_pair(harness, fixtures)
-        chunky_png_pair(harness, fixtures)
       end
 
       def self.typical_pair(harness, fixtures)
@@ -84,34 +83,6 @@ module SnapDiffBenchmark
 
         harness.measure("vips 2880x1800 small change masked by skip_area", expect: false) do
           compare(changed, large, skip_area: [skip_area]).different?
-        end
-      end
-
-      # chunky_png is the pure-Ruby driver, removed in 2.1. Measured while it
-      # is still here: the numbers are the cost of the comparison loop itself
-      # with no native library in front of it.
-      def self.chunky_png_pair(harness, fixtures)
-        return unless SnapDiff::Drivers::AVAILABLE_DRIVERS.include?(:chunky_png)
-
-        chunky = {driver: :chunky_png}
-        small_new, small_base = fixtures.small_pair
-
-        harness.measure("chunky_png 80x80 images a vs b", expect: true) do
-          SnapDiff::Comparison.new(small_new, small_base, chunky).different?
-        end
-
-        harness.measure("chunky_png 800x600 small change, different?", expect: true) do
-          SnapDiff::Comparison.new(fixtures[:typical_changed], fixtures[:typical], chunky).different?
-        end
-
-        return unless harness.deep?
-
-        harness.measure("chunky_png 2880x1800 identical pixels, re-encoded", expect: false, iterations: 2, warmup: 1) do
-          SnapDiff::Comparison.new(fixtures[:large_reencoded], fixtures[:large], chunky).different?
-        end
-
-        harness.measure("chunky_png 2880x1800 small change, different?", expect: true, iterations: 1, warmup: 0) do
-          SnapDiff::Comparison.new(fixtures[:large_changed], fixtures[:large], chunky).different?
         end
       end
 

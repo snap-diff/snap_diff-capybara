@@ -118,10 +118,23 @@ class GemNameEntryPointTest < ActiveSupport::TestCase
   # GemfileNotFound, which is what CI saw and which only reproduces on the
   # bundler that leaves a relative BUNDLE_GEMFILE alone.
   test "the no-bundle gate rejects a probe that inherited the development bundle" do
-    bundler_setup = ENV["BUNDLER_SETUP"]
-    assert bundler_setup, "this test only means something when the suite itself runs under bundler"
+    # RubyGems used to turn BUNDLER_SETUP into a require("bundler/setup") in
+    # every child; newer RubyGems dropped that, so the bundle is inherited
+    # through RUBYOPT there. Restore whichever door this runtime actually
+    # uses -- and the Gemfile it needs when it is RUBYOPT -- so the child
+    # boots far enough to reach the gate on every supported toolchain.
+    activation =
+      if ENV["RUBYOPT"].to_s.include?("bundler/setup")
+        {
+          "RUBYOPT" => ENV["RUBYOPT"],
+          "BUNDLE_GEMFILE" => File.expand_path(ENV.fetch("BUNDLE_GEMFILE", File.expand_path("../../gems.rb", __dir__)))
+        }
+      else
+        {"BUNDLER_SETUP" => ENV["BUNDLER_SETUP"]}
+      end
+    assert activation.values.compact.any?, "this test only means something when the suite itself runs under bundler"
 
-    out, err, status = self.class.probe(%(puts "RAN"), env: PROBE_ENV.merge("BUNDLER_SETUP" => bundler_setup))
+    out, err, status = self.class.probe(%(puts "RAN"), env: PROBE_ENV.merge(activation))
 
     refute_predicate status, :success?, "the gate let an inherited bundle through:\n#{out}\n#{err}"
     assert_match(/GATE: the probe inherited the development bundle/, err)

@@ -8,7 +8,7 @@ class RecordScreenshotTest < SystemTestCase
     screenshot_group name[5..] unless SnapDiff.session.screenshot_namer.group
 
     @original_tolerance = SnapDiff.config.tolerance
-    SnapDiff.config.tolerance = (SnapDiff.config.driver == :vips) ? 0.035 : 0.7
+    SnapDiff.config.tolerance = vips_backend? ? 0.035 : 0.7
   end
 
   teardown do
@@ -33,7 +33,7 @@ class RecordScreenshotTest < SystemTestCase
 
     visit "/"
 
-    screenshot "index-vips", screenshot_format: "webp", driver: :vips
+    screenshot "index-vips", screenshot_format: "webp"
   end
 
   def test_record_index_with_stability

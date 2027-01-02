@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "support/driver_coverage"
+require "legacy/driver_coverage"
 
 class DriverCoverageTest < ActiveSupport::TestCase
   test "#banner lists detected drivers" do

@@ -46,7 +46,7 @@ module TestDoubles
     end
 
     def is_a?(klass)
-      return @is_vips_driver if klass == SnapDiff::Drivers::VipsDriver
+      return @is_vips_driver if klass.name.to_s.end_with?("::Drivers::VipsDriver")
       super
     end
 

@@ -292,12 +292,12 @@ class ScreenshotMatcherTest < ActiveSupport::TestCase
   # generated temp file nobody creates or commits), promise
   # `RECORD_SCREENSHOTS=1`, which nothing in lib/ has ever read, and point at
   # the legacy namespace in the release whose headline is SnapDiff.
-  test "the fail_if_new error tells the truth about the file and the fix" do
+  test "the missing-baseline error tells the truth about the file and the fix" do
     name = "c_#{Time.now.nsec}"
     path = SnapDiff::SnapManager.path_for(name).path
 
     error = SnapDiff::Vcs.stub(:checkout_vcs, false) do
-      SnapDiff.config.stub(:fail_if_new, true) do
+      SnapDiff.config.stub(:record, :none) do
         assert_raises(SnapDiff::ExpectationNotMet) do
           SnapDiff::ScreenshotMatcher.new(name).build_screenshot_assertion
         end
@@ -309,7 +309,7 @@ class ScreenshotMatcherTest < ActiveSupport::TestCase
     assert_no_match(/RECORD_SCREENSHOTS/, error.message)
     # The canonical name, not the v1 namespace it used to print in the
     # release whose headline is SnapDiff.
-    assert_includes error.message, "SnapDiff.config.fail_if_new = false"
+    assert_includes error.message, "SnapDiff.config.record = :once"
   end
 
   # Found by mutation while moving the raise for #260: deleting
@@ -340,12 +340,12 @@ class ScreenshotMatcherTest < ActiveSupport::TestCase
   # the capture -- so on the exact run that printed the instruction, nothing
   # had been written. Never print a path or command that is not derived from
   # live state: capture first, then raise.
-  test "the fail_if_new error names a file that is really on disk" do
+  test "the missing-baseline error names a file that is really on disk" do
     name = "c_#{Time.now.nsec}"
     path = SnapDiff::SnapManager.path_for(name).path
 
     error = SnapDiff::Vcs.stub(:checkout_vcs, false) do
-      SnapDiff.config.stub(:fail_if_new, true) do
+      SnapDiff.config.stub(:record, :none) do
         assert_raises(SnapDiff::ExpectationNotMet) do
           SnapDiff::ScreenshotMatcher.new(name).build_screenshot_assertion
         end
@@ -359,12 +359,12 @@ class ScreenshotMatcherTest < ActiveSupport::TestCase
 
   # The raise pre-empts the warning: one screenshot with no baseline is one
   # thing to say, and the raise says it with the fix attached.
-  test "#build_screenshot_assertion does not also warn when fail_if_new raises" do
+  test "#build_screenshot_assertion does not also warn when the missing baseline raises" do
     name = "c_#{Time.now.nsec}"
 
     _out, err = capture_io do
       SnapDiff::Vcs.stub(:checkout_vcs, false) do
-        SnapDiff.config.stub(:fail_if_new, true) do
+        SnapDiff.config.stub(:record, :none) do
           assert_raises(SnapDiff::ExpectationNotMet) do
             SnapDiff::ScreenshotMatcher.new(name).build_screenshot_assertion
           end

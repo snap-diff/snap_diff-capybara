@@ -30,6 +30,27 @@ class LegacyConfigDefaultTimingTest < ActiveSupport::TestCase
     assert status.success?, "probe failed:\n#{out}"
   end
 
+  # Probe B: fail_if_new precedence (removed API, 2.0-only).
+  CI_PRECEDENCE_SCRIPT = ConfigDefaultTimingTest::CHECK_HELPER + <<~RUBY
+    require ENV.fetch("PROBE_ENTRY")
+    check("CI=1 at require", true, SnapDiff.config.fail_if_new)
+
+    ENV.delete("CI")
+    check("CI unset after require is seen", false, SnapDiff.config.fail_if_new)
+
+    ENV["CI"] = "1"
+    SnapDiff.config.fail_if_new = false
+    check("explicit false outranks CI=1", false, SnapDiff.config.fail_if_new)
+
+    ENV.delete("CI")
+    SnapDiff.config.fail_if_new = true
+    check("explicit true outranks CI unset", true, SnapDiff.config.fail_if_new)
+
+    ENV["CI"] = "1"
+    SnapDiff.config.fail_if_new = nil
+    check("nil hands it back to the environment", true, SnapDiff.config.fail_if_new)
+  RUBY
+
   BOTH_SURFACES_SCRIPT = ConfigDefaultTimingTest::CHECK_HELPER + <<~'RUBY'
     require ENV.fetch("PROBE_ENTRY")
 
@@ -44,7 +65,7 @@ class LegacyConfigDefaultTimingTest < ActiveSupport::TestCase
     end
 
     test "#{entry}: an explicit fail_if_new outranks ENV['CI'], which is otherwise read live" do
-      run_probe(ConfigDefaultTimingTest::CI_PRECEDENCE_SCRIPT, {"PROBE_ENTRY" => entry, "CI" => "1"})
+      run_probe(CI_PRECEDENCE_SCRIPT, {"PROBE_ENTRY" => entry, "CI" => "1"})
     end
 
     test "#{entry}: Rails.root defined before require wins; reassigning it after require is not seen" do

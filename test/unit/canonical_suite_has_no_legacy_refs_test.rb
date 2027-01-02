@@ -14,9 +14,13 @@ require "test_helper"
 # into a canonical file, an umbrella guard that had to be relocated. Reviews
 # caught all three; this catches the fourth.
 #
-# Scope: test/unit/ and test/integration/ -- the two trees `test:canonical`
-# runs and the deletion keeps. test/legacy/ is deliberately NOT policed: its
-# whole job is to exercise the legacy surface, and it is deleted with it.
+# Scope: everything `test:canonical` loads that can name an API -- test/unit/,
+# test/integration/, test/test_helper.rb and test/support/. The helper and
+# support tree run for every canonical test, so a removed name there is a
+# load-time failure rather than a failing example. test/legacy/ is
+# deliberately NOT policed: its whole job is to exercise the legacy surface,
+# and it is deleted with it.
+
 #
 # WHOLE-LINE comments are ignored, same as the twin gate: a comment
 # explaining that a forwarder used to live under the old name is history, not
@@ -32,9 +36,31 @@ class CanonicalSuiteHasNoLegacyRefsTest < ActiveSupport::TestCase
   # allowlist, whose text is again an offence -- no fixed point exists.
   SELF = Pathname.new(File.expand_path(__FILE__))
 
-  ALL_FILES = (
-    Dir[TEST_ROOT.join("unit/**/*_test.rb")] + Dir[TEST_ROOT.join("integration/**/*_test.rb")]
-  ).map { |path| Pathname.new(path) }.sort.freeze
+  # Everything the canonical suite loads that can name an API: the helper and
+  # the support tree are loaded for every canonical test, so a removed name
+  # there is a load-time failure the day the deletion lands -- not something
+  # only the tests using it see.
+  SCANNED_GLOBS = %w[
+    test_helper.rb
+    system_test_case.rb
+    support/**/*.rb
+    unit/**/*_test.rb
+    integration/**/*_test.rb
+    fixtures/**/*.rb
+  ].freeze
+
+  # Fixture scripts whose subject is the removed API itself; the legacy tests
+  # are the only consumers and delete with it.
+  LEGACY_ONLY_FIXTURES = %w[
+    fixtures/rspec_pending_masking_spec.rb
+    fixtures/rspec_after_hook_order_masking_spec.rb
+  ].freeze
+
+  ALL_FILES = SCANNED_GLOBS.flat_map { |glob|
+    Dir[TEST_ROOT.join(glob).to_s]
+  }.map { |path| Pathname.new(path) }
+    .reject { |path| LEGACY_ONLY_FIXTURES.include?(path.relative_path_from(TEST_ROOT).to_s) }
+    .sort.freeze
 
   CANONICAL_FILES = ALL_FILES.reject { |file| file == SELF }.freeze
 
@@ -73,6 +99,25 @@ class CanonicalSuiteHasNoLegacyRefsTest < ActiveSupport::TestCase
     |suppress_migration_notice
   /x
 
+  # The feature half of the 2.1 removal (docs/UPGRADING.md): libvips becomes
+  # the only backend and the record modes replace the new-screenshot
+  # booleans. These names still work on the 2.0 line, so a canonical test
+  # that uses one passes today and fails the day the cleanup lands.
+  REMOVED_IN_21 = /
+    chunky_png
+    |ChunkyPNG
+    |\bdriver:
+    |\bfail_if_new\b
+    |\bpending_if_new\b
+    |\bfail_on_difference\b
+    |\bshift_distance_limit\b
+    |SnapDiff::Driver\b
+    |SnapDiff::Drivers\b
+    |detect_available_drivers
+    |AVAILABLE_DRIVERS
+    |LOADED_DRIVERS
+  /x
+
   # THE ALLOWLIST -- keyed by path relative to test/, valued by the EXACT
   # offending code lines tolerated there, each with a written reason.
   # Line-level on purpose: a file with one blessed line must still fail on
@@ -90,11 +135,23 @@ class CanonicalSuiteHasNoLegacyRefsTest < ActiveSupport::TestCase
       '["snap_diff.rb", %(require "snap_diff/legacy_shims"), nil],',
       '%(require "capybara_screenshot_diff/minitest" if defined?(::Minitest)),',
       '%(require "capybara_screenshot_diff"),',
+      '["capybara-screenshot-diff.rb", %(require "snap_diff/deprecation"), nil],',
+      '["capybara-screenshot-diff.rb", %(SnapDiff::Deprecation.legacy_entry_point!), nil],',
       '["snap_diff-capybara.rb", %(require "snap_diff/deprecation"), nil],',
-      '["snap_diff-capybara.rb", %(SnapDiff::Deprecation.canonical_entry_point!), nil]',
+      '["snap_diff-capybara.rb", %(SnapDiff::Deprecation.canonical_entry_point!), nil],',
       'gate << "SnapDiff.start is still defined" if SnapDiff.respond_to?(:start)',
       'gate << "CapybaraScreenshotDiff is still defined" if defined?(CapybaraScreenshotDiff)',
-      'assert_includes failure, "SnapDiff.start is still defined"'
+      'assert_includes failure, "SnapDiff.start is still defined"',
+      "snap_diff/drivers/chunky_png_driver.rb",
+      '%(raise ArgumentError, "driver: is removed in 2.1" if options.key?(:driver)\n      @driver_options = options.freeze)],',
+      '["snap_diff/comparison.rb", %(return options unless Drivers.resolve(options.fetch(:driver, :chunky_png)) == :vips), nil],',
+      '["snap_diff/config.rb", %(driver: driver,), nil],',
+      '["snap_diff/config.rb", %(shift_distance_limit: shift_distance_limit,), nil],',
+      '["snap_diff/screenshoter.rb", %(@driver = SnapDiff::Drivers.for(comparison_options)),',
+      '%(raise ArgumentError, "driver: is removed in 2.1" if comparison_options.key?(:driver)\n      @driver = SnapDiff::Drivers::VipsDriver.new)],',
+      '%(raise ArgumentError, "driver: is removed in 2.1" if options.key?(:driver))],',
+      '["snap_diff/screenshot_matcher.rb", %(driver_options[:driver] = SnapDiff::Drivers.for(driver_options[:driver])), nil],',
+      '["snap_diff/drivers/vips_driver.rb", %(      include SnapDiff::Driver),'
     ],
     # The twin gate's own pattern literal. A detector has to spell what it
     # detects; the line asserts nothing about legacy behaviour and is deleted
@@ -156,6 +213,7 @@ class CanonicalSuiteHasNoLegacyRefsTest < ActiveSupport::TestCase
         if LEGACY_REQUIRE.match?(line) then "requires a doomed path"
         elsif LEGACY_CONSTANT.match?(line) then "references a v1 namespace constant"
         elsif LEGACY_SHIM_SURFACE.match?(line) then "uses a shim-only name that the deletion removes"
+        elsif REMOVED_IN_21.match?(line) then "uses an API removed in 2.1"
         end
       "#{rel}:#{number}: #{reason} -- `#{line}`" if reason
     end

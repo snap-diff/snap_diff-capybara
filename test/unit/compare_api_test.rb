@@ -32,45 +32,24 @@ class CompareApiTest < ActiveSupport::TestCase
     assert result.different?
   end
 
-  test ".compare accepts driver option" do
-    skip "VIPS not present" unless defined?(Vips)
-
-    result = SnapDiff.compare(
-      TEST_IMAGES_DIR / "a.png",
-      TEST_IMAGES_DIR / "a.png",
-      driver: :vips
-    )
-    assert result.quick_equal?
-  end
-
   test ".compare accepts tolerance options" do
     skip "VIPS not present" unless defined?(Vips)
 
     result = SnapDiff.compare(
       TEST_IMAGES_DIR / "a.png",
       TEST_IMAGES_DIR / "b.png",
-      driver: :vips,
       tolerance: 1.0
     )
     assert_not result.different?
   end
 
   # SNAP2-01: the documented 0.001 libvips default reaches a comparison
-  # through the shipped `driver: :auto` -- and only when vips is the
-  # backend that actually runs, so a per-call override to chunky_png does
-  # not inherit it.
-  test ".compare applies the vips tolerance floor to the default :auto driver" do
+  # through the shipped default selection when vips is the backend.
+  test ".compare applies the vips tolerance floor to the default driver" do
     skip "VIPS not present" unless defined?(Vips)
 
     result = SnapDiff.compare(TEST_IMAGES_DIR / "a.png", TEST_IMAGES_DIR / "b.png")
     assert_equal 0.001, result.driver_options[:tolerance]
-  end
-
-  test ".compare does not apply the vips tolerance floor to a chunky_png override" do
-    skip "VIPS not present" unless defined?(Vips)
-
-    result = SnapDiff.compare(TEST_IMAGES_DIR / "a.png", TEST_IMAGES_DIR / "b.png", driver: :chunky_png)
-    assert_nil result.driver_options[:tolerance]
   end
 
   # The capture can vanish between capture and comparison (two tests writing

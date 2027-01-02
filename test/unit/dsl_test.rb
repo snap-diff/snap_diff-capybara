@@ -25,9 +25,9 @@ class DSLTest < ActiveSupport::TestCase
   # screenshot: the capture now runs before the raise (#260), so the name has
   # to be one ScreenshoterStub can actually produce -- it resolves "a_<digits>"
   # to the a.png fixture.
-  test "#screenshot raises error when screenshot is missing and fail_if_new is true" do
+  test "#screenshot raises error when screenshot is missing under record: :none" do
     SnapDiff::Vcs.stub(:checkout_vcs, false) do
-      SnapDiff.config.stub(:fail_if_new, true) do
+      SnapDiff.config.stub(:record, :none) do
         assert_raises SnapDiff::ExpectationNotMet, match: /No existing screenshot found for/ do
           screenshot "a_#{Time.now.nsec}"
         end
@@ -36,48 +36,29 @@ class DSLTest < ActiveSupport::TestCase
   end
 
   test "#assert_image_not_changed generates correct error message for image mismatch" do
-    message = assert_image_not_changed(["my_test.rb:42"], "name", make_comparison(:a, :c, destination: "screenshot.png"))
-    value = (RUBY_VERSION >= "2.4") ? 187.4 : 188
-    # Paths are relative to SnapDiff.config.root, and only the artifacts
-    # that exist are listed: chunky_png produces no diff mask, so there is
-    # no heatmap on disk for this comparison.
-    assert_equal <<~MSG.chomp, message
-      Screenshot does not match for 'name': the change spans 629 of 6400 px (9.83% of the 80x80 image)
-        changed region: [11,3,48,20] (left,top,right,bottom edges)
-        max color distance: #{value}
-        judged against: no tolerance thresholds configured (any difference fails)
-        baseline:           doc/screenshots/screenshot.base.png
-        actual:             doc/screenshots/screenshot.png
-        baseline annotated: doc/screenshots/screenshot.base.diff.png
-        actual annotated:   doc/screenshots/screenshot.diff.png
-      my_test.rb:42
-    MSG
-  end
-
-  test "#assert_image_not_changed includes shift distance in error message when specified" do
+    skip "vips is disabled" unless defined?(Vips)
     message = assert_image_not_changed(
       ["my_test.rb:42"],
       "name",
-      make_comparison(:a, :c, destination: "screenshot.png", shift_distance_limit: 1, driver: :chunky_png)
+      make_comparison(:a, :c, destination: "screenshot.png")
     )
-    value = (RUBY_VERSION >= "2.4") ? 5.0 : 5
     assert_equal <<~MSG.chomp, message
-      Screenshot does not match for 'name': the change spans 629 of 6400 px (9.83% of the 80x80 image)
-        changed region: [11,3,48,20] (left,top,right,bottom edges)
-        max color distance: #{value}
-        max shift distance: 15 px
-        judged against: shift_distance_limit 1
+      Screenshot does not match for 'name': the change spans 684 of 6400 px (10.69% of the 80x80 image)
+        changed region: [11.0,3.0,49.0,21.0] (left,top,right,bottom edges)
+        difference level: 0.0653125 (6.53% of the image area)
+        judged against: tolerance 0.001
         baseline:           doc/screenshots/screenshot.base.png
         actual:             doc/screenshots/screenshot.png
         baseline annotated: doc/screenshots/screenshot.base.diff.png
         actual annotated:   doc/screenshots/screenshot.diff.png
+        heatmap:            doc/screenshots/screenshot.heatmap.diff.png
       my_test.rb:42
     MSG
   end
 
-  test "#screenshot supports driver options for image comparison" do
+  test "#screenshot compares against the baseline and reports no difference" do
     skip "vips is disabled" unless defined?(Vips)
-    assert_not screenshot("a", driver: :vips)
+    assert_not screenshot("a")
   end
 
   def assert_no_screenshot_jobs_scheduled
@@ -256,22 +237,6 @@ class DSLTest < ActiveSupport::TestCase
     end
   end
 
-  # ADR-010: the per-screenshot `driver:` key is REMOVED in 2.1, so a user
-  # who passes it has to hear about it -- and the DSL is how most of them
-  # pass it. The message, once-per-process and silencing contracts are
-  # proven in a subprocess by removed_in_2_1_deprecation_test; what THIS
-  # example guards is the seam that test cannot reach, because the DSL
-  # resolves `:driver` to a driver instance before Comparison ever sees the
-  # hash. Asserting the routing, not the output: SnapDiff::Removal is
-  # suppressed suite-wide (test_helper) and cannot be un-suppressed.
-  test "#capture_screenshot routes a user's driver: option to the removal channel" do
-    assert_includes removal_subjects_for(driver: :vips), :driver_setting
-  end
-
-  test "#capture_screenshot does not announce the driver removal when the user did not ask for one" do
-    assert_not_includes removal_subjects_for, :driver_setting
-  end
-
   test "#capture_screenshot does not raise even when a differing baseline exists" do
     SnapDiff::Vcs.stub(:checkout_vcs, true) do
       snap = create_snapshot_for(:a, :c)
@@ -435,23 +400,6 @@ class DSLTest < ActiveSupport::TestCase
   end
 
   private
-
-  # Every removal subject the channel is asked to announce while the DSL
-  # captures one screenshot with +options+.
-  def removal_subjects_for(**options)
-    subjects = []
-    recorder = ->(subject, _message) { subjects << subject }
-
-    SnapDiff::Vcs.stub(:checkout_vcs, true) do
-      SnapDiff::Removal.stub(:warn_once, recorder) do
-        # :c, like the other capture examples -- ScreenshoterStub copies the
-        # like-named fixture, so the name has to be one that exists.
-        capture_screenshot(:c, **options)
-      end
-    end
-
-    subjects
-  end
 
   def our_screenshot(name, skip_stack_frames)
     screenshot(name, skip_stack_frames: skip_stack_frames)

@@ -20,11 +20,6 @@ require "snap_diff/snap_manager"
 require "snap_diff/reporters/html"
 require "snap_diff/vcs"
 require "snap_diff/drivers/vips_driver"
-require "snap_diff/drivers/chunky_png_driver" if SnapDiff::Drivers::AVAILABLE_DRIVERS.include?(:chunky_png)
-
-# chunky_png is measured while it is still available; its 2.1 removal notice
-# is expected here and would only clutter the result table.
-SnapDiff.silence_deprecations = true if SnapDiff.respond_to?(:silence_deprecations=)
 
 require_relative "harness"
 require_relative "fixtures"
@@ -80,7 +75,6 @@ module SnapDiffBenchmark
       "yjit" => defined?(RubyVM::YJIT) && RubyVM::YJIT.enabled?,
       "platform" => "#{RUBY_PLATFORM} #{RbConfig::CONFIG["host_os"]} #{RbConfig::CONFIG["host_cpu"]}",
       "libvips" => Vips.version_string,
-      "chunky_png" => defined?(ChunkyPNG) ? ChunkyPNG::VERSION : "not installed",
       "mode" => harness.deep? ? "deep" : "default",
       "iterations" => harness.iterations,
       "warmup" => harness.warmup,

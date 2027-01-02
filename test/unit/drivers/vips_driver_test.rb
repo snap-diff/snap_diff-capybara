@@ -206,7 +206,7 @@ module SnapDiff
 
       def make_comparison(old_img, new_img, options = {})
         destination = Pathname.new(@new_screenshot_result.path)
-        super(old_img, new_img, destination: destination, **options.merge(driver: :vips))
+        super(old_img, new_img, destination: destination, **options)
       end
 
       def sample_region
