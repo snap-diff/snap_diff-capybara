@@ -252,14 +252,7 @@ class LegacyDeletionTest < ActiveSupport::TestCase
       end
       FileUtils.mkdir_p(File.join(tree, "tmp"))
 
-      %w[
-        lib/capybara
-        lib/capybara_screenshot_diff
-        lib/capybara_screenshot_diff.rb
-        lib/snap_diff/legacy_shims.rb
-        lib/snap_diff/deprecation.rb
-        test/legacy
-      ].each do |relative|
+      (["test/legacy"] + DELETED.map { |path| "lib/#{path}" }).each do |relative|
         target = File.join(tree, relative)
         assert File.exist?(target), "2.1 deletion set names #{relative}, which does not exist"
         FileUtils.rm_rf(target)

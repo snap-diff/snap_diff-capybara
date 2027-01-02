@@ -19,7 +19,7 @@ end
 require "snap_diff/integrations/rspec"
 require "support/stub_test_methods"
 
-require "legacy/support" if File.exist?(File.expand_path("../../legacy/support.rb", __dir__))
+require "legacy/support" if File.exist?(File.expand_path("../legacy/support.rb", __dir__))
 
 unless defined?(SCREEN_SIZE)
   # Deliberately does NOT require "test_helper": that pulls in

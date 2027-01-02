@@ -3,16 +3,23 @@
 require "system_test_case"
 
 class BrowserScreenshotTest < SystemTestCase
-  PRISTINE_INDEX_BASELINE = File.binread(
-    File.expand_path("../fixtures/app/doc/screenshots/#{SnapDiff::Os.name}/#{Capybara.javascript_driver}/index.png", __dir__)
-  )
+  def self.pristine_index_baseline
+    @pristine_index_baseline ||= begin
+      path = File.expand_path(
+        "../fixtures/app/doc/screenshots/#{SnapDiff::Os.name}/#{Capybara.javascript_driver}/index.png", __dir__
+      )
+      raise "Missing committed index baseline for browser screenshot tests: #{path}" unless File.file?(path)
+
+      File.binread(path)
+    end
+  end
 
   setup do
-    File.binwrite(SnapDiff::SnapManager.path_for("index").path, PRISTINE_INDEX_BASELINE)
+    File.binwrite(SnapDiff::SnapManager.path_for("index").path, self.class.pristine_index_baseline)
 
     SnapDiff.config.blur_active_element = true
     @original_tolerance = SnapDiff.config.tolerance
-    SnapDiff.config.tolerance = defined?(Vips) ? 0.035 : 0.13
+    SnapDiff.config.tolerance = vips_backend? ? 0.035 : 0.13
   end
 
   teardown do
@@ -45,10 +52,7 @@ class BrowserScreenshotTest < SystemTestCase
     visit "/"
 
     fill_in "First Field:", with: "Some changes in the field"
-    assert_equal "Some changes in the field", find_field("First Field:").value
-    # Let the field repaint before the capture: the nested 2.1 gate runs this
-    # under a loaded CI runner, where an immediate capture can see the old frame.
-    sleep 0.1
+    find_field("First Field:", with: "Some changes in the field")
 
     assert_matches_screenshot("index", tolerance: 0)
 

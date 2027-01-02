@@ -59,6 +59,11 @@ class SystemTestCase < ActiveSupport::TestCase
 
   private
 
+  def vips_backend?
+    driver = SnapDiff.config.driver
+    driver == :vips || (driver == :auto && defined?(Vips))
+  end
+
   def rollback_comparison_runtime_files(screenshot_assert)
     comparison = screenshot_assert.is_a?(SnapDiff::ScreenshotAssertion) ? screenshot_assert.compare : screenshot_assert[2]
     return unless comparison
