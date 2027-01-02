@@ -3,7 +3,6 @@
 require "open3"
 require "pathname"
 
-require "capybara/dsl"
 require "snap_diff/config"
 require "snap_diff/drivers"
 
@@ -305,6 +304,8 @@ module SnapDiff
     end
 
     def effective_tolerance
+      return @config.tolerance unless defined?(Capybara)
+
       @config.default_options[:tolerance]
     rescue NoMethodError
       @config.tolerance
@@ -332,7 +333,7 @@ module SnapDiff
 
       committed = committed_files(repo_root, rel)
       extension = @config.screenshot_format.to_s.downcase
-      baselines = committed.select { |file| screenshot_file?(file, extension) }
+      baselines = committed.select { |file| baseline_file?(file, extension) }
 
       if baselines.any?
         return check("baselines", :ok, "#{baselines.size} committed baseline file(s) under #{display_path(rel)}")

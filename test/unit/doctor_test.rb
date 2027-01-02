@@ -375,12 +375,12 @@ class DoctorTest < ActiveSupport::TestCase
       ["git", "-C", @repo_root.to_s, "ls-tree", "-r", "--name-only", "HEAD", "--", "doc/screenshots"]
   end
 
-  test "baselines count committed screenshots whose names end in artifact suffixes" do
+  test "baselines ignore committed artifact files" do
     @tracked = ["doc/screenshots/homepage.base.png", "doc/screenshots/homepage.diff.png"]
     result = check(build_doctor.run, "baselines")
 
-    assert_equal :ok, result.status
-    assert_match(/2 committed baseline file/, result.summary)
+    assert_equal :warn, result.status
+    assert_match(/no baselines under/, result.summary)
   end
 
   test "baselines ignore local generated artifact files" do
