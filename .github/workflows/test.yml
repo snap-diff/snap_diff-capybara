@@ -81,7 +81,6 @@ jobs:
         env:
           COVERAGE: enabled
           DISABLE_SKIP_TESTS: 1
-          SCREENSHOT_DRIVER: vips
 
       - name: Upload coverage to Repowise
         if: always()
@@ -185,7 +184,6 @@ jobs:
 
     env:
       BUNDLE_GEMFILE: gemfiles/${{ matrix.gemfile }}
-      SCREENSHOT_DRIVER: chunky_png
 
     steps:
       - uses: actions/checkout@v7
@@ -243,9 +241,6 @@ jobs:
 
     env:
       BUNDLE_GEMFILE: gemfiles/${{ matrix.gemfile }}
-      # JRuby is the only place ruby-vips' FFI path runs on a non-MRI engine.
-      # Test Drivers covers both backends on CRuby.
-      SCREENSHOT_DRIVER: chunky_png
 
     steps:
       - uses: actions/checkout@v7
@@ -282,8 +277,6 @@ jobs:
 
     env:
       BUNDLE_GEMFILE: gemfiles/${{ matrix.gemfile }}
-      # The one place ruby-vips' FFI path runs on a non-MRI engine.
-      SCREENSHOT_DRIVER: vips
 
     steps:
       - uses: actions/checkout@v7
@@ -301,7 +294,10 @@ jobs:
           max_attempts: 2
           command: bin/rake test
 
-  matrix-screenshot-driver:
+  # Was `matrix-screenshot-driver`, a capybara-driver x screenshot-driver grid.
+  # 2.1 removed the screenshot-driver axis, so this is a capybara-driver matrix
+  # and nothing else -- fewer cells, same coverage.
+  matrix-capybara-driver:
     name: Test Drivers
     # Off PRs and master pushes by default, same triggers as the matrix above.
     if: >
@@ -313,7 +309,6 @@ jobs:
     strategy:
       matrix:
         capybara-driver: [ selenium_headless, selenium_chrome_headless, cuprite ]
-        screenshot-driver: [ vips, chunky_png ]
 
     runs-on: ubuntu-latest
 
@@ -325,7 +320,8 @@ jobs:
       - uses: ./.github/actions/setup-ruby-and-dependencies
         with:
           ruby-version: "4.0"
-          cache-apt-packages: ${{ matrix.screenshot-driver == 'vips' }}
+          # libvips is required now, not one of two options.
+          cache-apt-packages: true
 
       - name: Cache Selenium
         uses: actions/cache@v6
@@ -336,12 +332,11 @@ jobs:
       - run: bin/rake test:integration
         env:
           CAPYBARA_DRIVER: ${{ matrix.capybara-driver }}
-          SCREENSHOT_DRIVER: ${{ matrix.screenshot-driver }}
 
       - uses: ./.github/actions/upload-screenshots
         if: failure()
         with:
-          name: screenshots-${{ matrix.capybara-driver }}-${{ matrix.screenshot-driver }}
+          name: screenshots-${{ matrix.capybara-driver }}
 
   ci-gate:
     name: CI Gate
@@ -350,7 +345,7 @@ jobs:
     # matrix changes shape. `skipped` passes -- the expensive tiers are off by
     # default.
     if: always()
-    needs: [ test, matrix-compat, matrix, matrix-jruby, matrix-screenshot-driver ]
+    needs: [ test, matrix-compat, matrix, matrix-jruby, matrix-capybara-driver ]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

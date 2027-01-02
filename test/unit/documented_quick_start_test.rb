@@ -144,7 +144,6 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
       require "pathname"
       require "__REQUIRE_PATH__"
 
-      SnapDiff.silence_deprecations = true
       TEST_IMAGES_DIR = Pathname.new(File.expand_path("test/fixtures/images")).freeze
       require "support/screenshoter_stub"
 
@@ -200,7 +199,6 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
       require "rspec/core"
       require "__REQUIRE_PATH__"
 
-      SnapDiff.silence_deprecations = true
       TEST_IMAGES_DIR = Pathname.new(File.expand_path("test/fixtures/images")).freeze
       require "support/screenshoter_stub"
 
@@ -266,7 +264,6 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
 
       require "__REQUIRE_PATH__"
 
-      SnapDiff.silence_deprecations = true
       TEST_IMAGES_DIR = Pathname.new(File.expand_path("test/fixtures/images")).freeze
       require "support/screenshoter_stub"
 
@@ -326,7 +323,6 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
       require "snap_diff/dsl"
       require "snap_diff/reporting"
 
-      SnapDiff.silence_deprecations = true
       TEST_IMAGES_DIR = Pathname.new(File.expand_path("test/fixtures/images")).freeze
       require "support/screenshoter_stub"
 
@@ -373,7 +369,6 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
       require "pathname"
       require "__REQUIRE_PATH__"
 
-      SnapDiff.silence_deprecations = true
       TEST_IMAGES_DIR = Pathname.new(File.expand_path("test/fixtures/images")).freeze
       require "support/screenshoter_stub"
 

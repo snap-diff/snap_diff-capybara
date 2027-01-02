@@ -36,17 +36,12 @@ end
 **After (snap_diff-capybara):**
 ```ruby
 # Gemfile
-gem 'snap_diff-capybara', '~> 2.0.0'
+gem 'snap_diff-capybara'
 
 # test helper
-require "snap_diff/integrations/minitest"
-
-# test class — test/application_system_test_case.rb
-require "test_helper"
+require 'snap_diff/integrations/minitest'
 
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
-  driven_by :selenium, using: :headless_chrome, screen_size: [1400, 1400]
-
   include SnapDiff::Minitest::Assertions
 
   test "homepage" do
@@ -183,7 +178,7 @@ end
 | Concept | BackstopJS | snap_diff-capybara |
 |---------|-----------|-------------------------|
 | Language | JavaScript + Node | Ruby (runs in test suite) |
-| Dependencies | Node, Puppeteer/Chromium | Ruby gems + optional libvips |
+| Dependencies | Node, Puppeteer/Chromium | Ruby gems + libvips (system package) |
 | Test runner | Standalone CLI | Minitest, RSpec, Cucumber |
 | Selectors | CSS selectors for scenarios | CSS selectors for crop/skip_area |
 | Viewports | Per-scenario config | Global `window_size` setting |
@@ -236,7 +231,7 @@ end
 
 - [ ] Remove old gem/npm dependencies
 - [ ] Add `snap_diff-capybara` to Gemfile
-- [ ] Require the appropriate adapter (`minitest`, `rspec`, or `cucumber`)
+- [ ] Require the appropriate integration (`snap_diff/integrations/minitest`, `…/rspec`, or `…/cucumber`)
 - [ ] Replace screenshot calls with `screenshot` / `match_screenshot`
 - [ ] Configure `window_size` for consistent viewport dimensions
 - [ ] Set `tolerance` or `perceptual_threshold` if your previous tool had a mismatch threshold
@@ -270,14 +265,9 @@ screenshot 'step2'
 
 ### "My tests are slow now"
 
-Use libvips for ~50ms comparisons per image — installing the gem is the whole setup, and from
-2.1 it is the only backend:
-```ruby
-# Gemfile
-gem 'ruby-vips'
-```
-Do **not** add `driver = :vips`: that setting is removed in 2.1 and raises `NoMethodError`
-there, silently, with nothing in 2.0 to warn you. See [Drivers](drivers.md).
+Comparison runs on libvips (~50ms per image) and there is nothing to select — `ruby-vips` is a
+runtime dependency of the gem. If comparisons are the slow part, the usual cause is
+`stability_time_limit`: keep it low (0.1–0.5s) or use `disable_animations` instead.
 
 ### "The diffs look different from what I'm used to"
 
@@ -291,7 +281,7 @@ Start with default settings, then adjust `tolerance` or `perceptual_threshold` b
 
 ## Need Help?
 
-- [Architecture Overview](docs/architecture.md) — understanding how comparisons work
-- [Configuration Reference](docs/configuration.md) — all available options
-- [CI Integration](docs/ci-integration.md) — setting up in CI
+- [Architecture Overview](architecture.md) — understanding how comparisons work
+- [Configuration Reference](configuration.md) — all available options
+- [CI Integration](ci-integration.md) — setting up in CI
 - [GitHub Issues](https://github.com/snap-diff/snap_diff-capybara/issues) — ask questions

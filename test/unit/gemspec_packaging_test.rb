@@ -52,10 +52,10 @@ class GemspecPackagingTest < ActiveSupport::TestCase
     assert_equal spec.required_ruby_version, Gem::Requirement.new(">= #{SnapDiff::Doctor::REQUIRED_RUBY}")
   end
 
-  # Every driver is an optional require. Adding a runtime dependency here is a
-  # decision, not an accident -- 2.1 makes ruby-vips one deliberately.
-  test "declares capybara as its only runtime dependency" do
+  # Every runtime dependency is a decision, not an accident -- 2.1 removed
+  # the driver abstraction and made ruby-vips one deliberately.
+  test "declares capybara and ruby-vips as its runtime dependencies" do
     runtime = spec.dependencies.select { |dependency| dependency.type == :runtime }
-    assert_equal ["capybara"], runtime.map(&:name)
+    assert_equal ["capybara", "ruby-vips"], runtime.map(&:name)
   end
 end

@@ -12,9 +12,7 @@ module SnapDiff
   #
   # Deliberately separate from the per-test session lifecycle
   # (SnapDiff.session): reporters outlive any single test, the session does
-  # not. CapybaraScreenshotDiff keeps its public
-  # reporters/reporters_mutex/finalize_reporters! methods as thin shims
-  # over this module.
+  # not.
   module Reporting
     # A screenshot the run keeps a row for, by name: its `name`, the
     # captured file's `path` (a Pathname, nil when unknown) and its `status`

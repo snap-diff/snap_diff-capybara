@@ -35,6 +35,12 @@ class DSLTest < ActiveSupport::TestCase
     end
   end
 
+  # The reported figures are libvips': area_size and region come out as floats
+  # and there is no max_color_distance. They used to be chunky_png's (629 /
+  # [11,3,48,20] / max_color_distance 187.4) because a Comparison built without
+  # an explicit `driver:` fell back to chunky_png -- 2.1 deleted that driver
+  # and the selection that reached it, so this is the deletion showing through,
+  # not a drift in the reporter.
   test "#assert_image_not_changed generates correct error message for image mismatch" do
     skip "vips is disabled" unless defined?(Vips)
     message = assert_image_not_changed(

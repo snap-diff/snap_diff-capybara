@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "snap_diff/removal"
 require "snap_diff/snap_manager"
 require_relative "screenshoter"
 require_relative "stable_screenshoter"
@@ -16,9 +15,10 @@ module SnapDiff
 
     def initialize(screenshot_full_name, options = {})
       @screenshot_full_name = screenshot_full_name
-      # BEFORE the merge below -- see SnapDiff.compare. Afterwards `:driver`
-      # is present for every caller and proves nothing.
-      Removal.warn_once(:driver_setting, Removal::DRIVER_REMOVED) if options.key?(:driver)
+      # BEFORE the merge below: `driver` / `shift_distance_limit` are
+      # rejected (or accepted-and-ignored, for driver: :vips/:auto) at the
+      # one funnel, and config.default_options no longer carries either key.
+      SnapDiff.reject_removed_options!(options)
       @driver_options = SnapDiff.config.default_options.merge(options)
 
       # `record:` is a workflow mode, not a capture or comparison option, so
@@ -131,7 +131,6 @@ module SnapDiff
 
       driver_options[:crop] = area_calculator.calculate_crop
       driver_options[:skip_area] = area_calculator.calculate_skip_area
-      driver_options[:driver] = SnapDiff::Drivers.for(driver_options[:driver])
     end
 
     # The git checkout that drives #need_to_compare?, plus the one fact the

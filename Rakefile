@@ -5,33 +5,15 @@ require "rake/testtask"
 
 task default: :test
 
-# THE 2.1 SPLIT.
+# `rake test`              -- THE gate.
+# `rake test:unit`         -- unit-sized tests.
+# `rake test:integration`  -- browser-driven tests.
+# `rake test:benchmark`    -- benchmark harness (scripts/benchmark).
 #
-# test/legacy/ holds every test whose SUBJECT is the v1 compatibility surface
-# -- the old Capybara::Screenshot / CapybaraScreenshotDiff namespaces, their
-# deprecation warnings, and the gates that keep lib/capybara* alias-only.
-# Those tests guard the v1 contract for the whole 2.x line, so they stay and
-# stay green; in 2.1 they are deleted by the same commit that deletes what
-# they test:
-#
-#   git rm -r lib/capybara lib/capybara_screenshot_diff \
-#             lib/capybara_screenshot_diff.rb \
-#             lib/snap_diff/legacy_shims.rb lib/snap_diff/deprecation.rb \
-#             test/legacy
-#
-# `lib/capybara-screenshot-diff.rb` is NOT deleted: it is the Bundler entry
-# for that published gem name and stays, repointed at snap_diff-capybara
-# (the deletion edits it the same way it edits snap_diff-capybara.rb).
-# A directory rather than a list in this file: there is nothing to keep in
-# sync, and the deletion is one `git rm -r`. The canonical gate simulates it
-# for real in test/unit/legacy_deletion_test.rb.
-#
-# `rake test`           -- everything, today's gate.
-# `rake test:canonical` -- exactly what must still pass once test/legacy and
-#                          the v1 trees are gone. THE 2.1 GATE.
-# `rake test:unit`      -- unit-sized tests; test/legacy is unit-sized too
-#                          (legacy/ marks lifetime, not kind), so it is in.
-LEGACY_SURFACE_TESTS = "test/legacy/**/*_test.rb"
+# `test:canonical` was "everything except test/legacy/", i.e. what had to
+# still pass once the v1 surface was deleted. 2.1 deleted it, test/legacy/
+# went with it, and the two tasks converged on the same file list -- so the
+# second name is gone rather than kept as an alias for one thing.
 
 Rake::TestTask.new(:test) do |t|
   t.libs << "test"
@@ -39,25 +21,10 @@ Rake::TestTask.new(:test) do |t|
   t.test_files = FileList["test/**/*_test.rb"]
 end
 
-desc "Run every test that must survive the 2.1 deletion of the v1 surface"
-Rake::TestTask.new("test:canonical") do |t|
-  t.libs << "test"
-  t.libs << "lib"
-  t.test_files = FileList["test/**/*_test.rb"].exclude(LEGACY_SURFACE_TESTS)
-end
-# The canonical gate is the 2.1 suite, and 2.1 requires libvips. `rake test`
-# still runs the optional-backend 2.0 suite, where skips are expected without
-# libvips; `test:canonical` must not quietly go green with those coverage
-# skips.
-task "test:canonical" => "test:canonical:require_vips"
-task "test:canonical:require_vips" do
-  ENV["SNAP_DIFF_REQUIRE_VIPS"] = "1"
-end
-
 Rake::TestTask.new("test:unit") do |t|
   t.libs << "test"
   t.libs << "lib"
-  t.test_files = FileList["test/unit/**/*_test.rb", LEGACY_SURFACE_TESTS]
+  t.test_files = FileList["test/unit/**/*_test.rb"]
 end
 
 Rake::TestTask.new("test:integration") do |t|

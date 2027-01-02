@@ -1,6 +1,258 @@
 # Upgrading
 
-## Upgrading to v2.0
+## Upgrading to v2.1
+
+**2.0 was the transitional release: both APIs worked, and everything that was going to die warned
+about it. 2.1 is the cleanup — it removes all of it, in one release. There is no 3.0.**
+
+Nothing here is deprecated. The v1 *implementation* is gone; touching what it held is a
+`NameError` or a `NoMethodError`, not a warning.
+
+**Your entry point and your settings are kept on purpose, permanently.** We went looking for who
+actually uses this gem before finalising the deletion, and the answer changed the plan:
+
+1. **`CapybaraScreenshotDiff` and `Capybara::Screenshot::Diff` still resolve.** They are eager
+   aliases of `SnapDiff` — the same module object, so `CapybaraScreenshotDiff::DSL` *is*
+   `SnapDiff::DSL`, `const_defined?` and `defined?` keep answering, and `rescue
+   CapybaraScreenshotDiff::CapybaraScreenshotDiffError` still catches. The v1 `require` paths
+   (`capybara_screenshot_diff/minitest`, `.../rspec`, `.../cucumber`, `.../dsl`,
+   `capybara/screenshot/diff`) still load, as one-line entries.
+2. **Every setting still answers on the old holders.** `Capybara::Screenshot::Diff.tolerance =`,
+   `Capybara::Screenshot.window_size =`, `include Capybara::Screenshot::Diff`,
+   `Capybara::Screenshot::Diff.configure { |screenshot, diff| … }` — all of it works, delegating
+   to the one storage in `SnapDiff.config`. Aliasing the names you *import* without the names you
+   *call* would be worse than aliasing neither: the constant resolves, you think you are fine,
+   and line 2 of your test helper explodes.
+3. **`driver` and `shift_distance_limit` raise instead of vanishing.** A removed setter that
+   simply disappears is the worst kind of removal — code guarded by `respond_to?` keeps running
+   with the setting silently doing nothing. Both now raise `ArgumentError` with a message naming
+   the replacement (except `driver = :vips`/`:auto`, which are accepted and ignored — see
+   [Image processing](#2-image-processing)).
+
+What is genuinely gone is the machinery: the driver abstraction, the chunky_png backend, the
+deprecation channel, `SnapDiff.start`, `SnapDiff::Drivers.loaded`/`.available`, and the v1
+implementation trees under `lib/capybara*`. Roughly 3,700 lines.
+
+You should still migrate to `SnapDiff::*` — that is the name the docs, the errors and every
+future release use — but nothing about your suite has to move in the same commit as the upgrade.
+
+**Estimated upgrade time:** 15 minutes. A real consumer (a Jekyll/Rails site with committed
+baselines, running its suite in Docker) was upgraded end to end against this release: **17 lines
+across two files, zero blockers** — 38 runs, 0 failures, 55 screenshots compared, byte-identical
+before and after. Every v1 API had a canonical equivalent.
+
+> **Upgrading from 1.x?** Do it in two steps. Go to 2.0 first, run your suite, fix what the
+> deprecation warnings point at, *then* come here. The [2.0 section](#upgrading-to-v20-from-v1x)
+> below is still the guide for that first step.
+
+### 1. Namespaces
+
+#### Requires
+
+| Before | After |
+|---|---|
+| `require "capybara_screenshot_diff/minitest"` | `require "snap_diff/integrations/minitest"` |
+| `require "capybara_screenshot_diff/rspec"` | `require "snap_diff/integrations/rspec"` |
+| `require "capybara_screenshot_diff/cucumber"` | `require "snap_diff/integrations/cucumber"` |
+| `require "capybara_screenshot_diff/reporters/html"` | `require "snap_diff/reporters/html"` |
+| `require "capybara_screenshot_diff/static"` | `require "snap_diff/static"` |
+| `require "capybara/screenshot/diff"` | `require "snap_diff"` |
+
+Note the `integrations/` segment: `require "snap_diff/minitest"` is a `LoadError`.
+
+Every "Before" line above still works — they are kept as one-line entries that require the
+canonical path for you. The exceptions are `capybara_screenshot_diff/reporters/html` and
+`capybara_screenshot_diff/static`, which are gone: nothing was found using them, and unlike the
+integration entries they were never the line a test helper opens with.
+
+#### Gemfile
+
+The gem is published under two names with identical content and versions. Both still install and
+both auto-require.
+
+```ruby
+gem "snap_diff-capybara"        # the forward-looking name
+gem "capybara-screenshot-diff"  # equally fine — same content, same version
+```
+
+Pick **one**. Having both in a bundle activates two gems shipping identical `lib/` paths, so every
+`require` resolves from whichever activated first and the two versions can drift apart invisibly —
+the lockfile shows nothing wrong. 2.1 refuses that setup at load with a
+`SnapDiff::DualInstallError` naming both gems, rather than letting it run.
+
+#### Configuration
+
+Both v1 holders collapsed into one object. `SnapDiff.configure` is the single entry point.
+
+| Before | After |
+|---|---|
+| `Capybara::Screenshot.<setting> = …` | `SnapDiff.config.<setting> = …` |
+| `Capybara::Screenshot::Diff.<setting> = …` | `SnapDiff.config.<setting> = …` |
+| `Capybara::Screenshot::Diff.configure { \|screenshot, diff\| … }` | `SnapDiff.configure { \|config\| … }` |
+| `SnapDiff.start { \|screenshot, diff\| … }` | `SnapDiff.configure { \|config\| … }` |
+
+The setting names are unchanged; only the receiver moves. The one rename:
+`Capybara::Screenshot.enabled` is `SnapDiff.config.screenshot_enabled`, because
+`SnapDiff.config.enabled` is the old `Capybara::Screenshot::Diff.enabled`. They are two genuinely
+different settings feeding different branches of `active?`, and 2.1 does not collapse them —
+`Capybara::Screenshot.enabled` and `Capybara::Screenshot::Diff.enabled` keep meaning what they
+always meant. All settings are listed in the [Configuration Reference](configuration.md).
+
+**Every "Before" row above still works.** The old accessors are generated from the setting list
+itself and delegate to `SnapDiff.config`, so there is one storage and two views — a write through
+either is visible through the other structurally, not by synchronisation. That includes the
+instance-level form: `include Capybara::Screenshot::Diff` still brings the settings in as instance
+methods, and `Capybara::Screenshot::Diff.configure { |screenshot, diff| … }` still yields two
+usable holders (both are the one config object now).
+
+`SnapDiff.start` is the one config entry point that could **not** survive: it yielded the two v1
+*modules*, not settings, so there was nothing left for it to hand you. Use
+`Capybara::Screenshot::Diff.configure` (unchanged) or `SnapDiff.configure`. Same for
+`SnapDiff.silence_deprecations` and `SNAP_DIFF_SILENCE_DEPRECATIONS`: with no deprecations left to
+emit, there is nothing to silence.
+
+#### Constants and includes
+
+| Before | After |
+|---|---|
+| `Capybara::Screenshot::Os.name` | `SnapDiff::Os.name` |
+| `Capybara::Screenshot::Diff::ImageCompare` | `SnapDiff::Comparison` |
+| `Capybara::Screenshot::Diff::Difference` | `SnapDiff::ComparisonResult` |
+| `CapybaraScreenshotDiff::Reporters::HTML` | `SnapDiff::Reporters::HTML` |
+| `CapybaraScreenshotDiff::SnapManager` / `::Snap` | `SnapDiff::SnapManager` / `SnapDiff::Snap` |
+| `CapybaraScreenshotDiff.serve` | `SnapDiff.serve` |
+| `CapybaraScreenshotDiff.reporters <<` | `SnapDiff::Reporting.register` |
+| `CapybaraScreenshotDiff.finalize_reporters!` | `SnapDiff::Reporting.finalize!` |
+| `include CapybaraScreenshotDiff::DSL`<br>`include CapybaraScreenshotDiff::Minitest::Assertions` | `include SnapDiff::Minitest::Assertions` — **the two collapse into one**. Both old spellings keep working: they are aliases of the same modules |
+| `rescue CapybaraScreenshotDiff::CapybaraScreenshotDiffError` | `rescue SnapDiff::Error` — the old name is kept as an alias. A `NameError` inside a `rescue` clause fires only when an exception is already in flight, which is the worst possible moment to discover it |
+
+**`Capybara::Screenshot::Os` is the one to grep for.** In the real upgrade it was the only hard
+crash. On 2.0 it raises `NameError` from the shim internals once the require line has been
+migrated but the constant has not — a half-migrated setup looks fine (the config setters keep
+working) until `Os` aborts the whole suite before a single test runs. On 2.1 it is simply gone.
+
+**What did not change:** the DSL. `screenshot`, `assert_matches_screenshot`, `capture_screenshot`,
+`assert_no_screenshot_changes`, `screenshot_group`, `screenshot_section` and every per-screenshot
+option work exactly as before. Your baselines are unchanged and do not need re-recording.
+
+### 2. Image processing
+
+**libvips is the only backend, and `ruby-vips` is a gemspec runtime dependency (`>= 2.0, < 3`).**
+You no longer add it yourself; Bundler installs it. libvips itself is still a system package
+(`brew install vips`, `apt-get install libvips`) — see [Image Processing](drivers.md).
+
+Before this, *neither* driver was declared, so a machine without either got a runtime error deep
+in a test run. Now it is a resolver error at `bundle install`.
+
+| Before | After |
+|---|---|
+| `gem "ruby-vips"` in your Gemfile | delete it (harmless to keep) |
+| `SnapDiff.config.driver = :vips` / `= :auto` | accepted and ignored — delete it when convenient |
+| `SnapDiff.config.driver = :chunky_png` | **`ArgumentError`** — install libvips + `ruby-vips` and delete the line |
+| `screenshot "index", driver: :vips` | accepted and ignored; `driver: :chunky_png` raises |
+| `shift_distance_limit` (anywhere) | **`ArgumentError`** — no equivalent, see below |
+| `SnapDiff::Drivers.available` to branch on what is installed | nothing to branch on |
+| `SnapDiff::Drivers.loaded[:mine] = MyDriver` | **no replacement** |
+| `include SnapDiff::Driver` in your own driver | **no replacement** |
+
+#### Nothing here breaks quietly
+
+An earlier draft of 2.1 deleted `driver` and `shift_distance_limit` outright. That turned out to
+be the worst available option: a deleted setter makes `respond_to?`-guarded code evaporate, and a
+deleted per-screenshot option is inert because the options hash is free-form. Either way the
+setting stops applying and nothing says so. So:
+
+- **`driver` is accepted and ignored** — globally and per screenshot — for every value except
+  `:chunky_png`. If you were already asking for `:vips`, you get exactly what you asked for and
+  no noise. `:chunky_png` raises `ArgumentError` naming libvips, `ruby-vips` and this guide,
+  because it is the one value the gem can no longer honour.
+- **`shift_distance_limit` raises `ArgumentError`** — globally and per screenshot, whichever way
+  you set it, including through a `respond_to?` guard. There is no value that quietly does
+  nothing.
+- The per-screenshot options hash is checked at the one place every option passes through, so
+  `screenshot "index", shift_distance_limit: 5` raises the same error as the global setter.
+
+#### `shift_distance_limit` has no replacement
+
+It was implemented **only** by the ChunkyPNG driver, and libvips has no shift-distance
+comparison. Use one of:
+
+| Instead | Why |
+|---|---|
+| `median_filter_window_size` | The same idea and far faster — smooths the image before comparing. Per-screenshot only; there is no global setting for it |
+| `tolerance` | Allows a ratio of pixels to differ, wherever they are |
+| `color_distance_limit` | Allows each pixel to differ by a colour distance |
+
+See [Allowed shift distance](configuration.md#allowed-shift-distance-removed-in-21).
+
+#### Numbers in failure messages change
+
+If you assert on comparison output, note that libvips reports differently from ChunkyPNG:
+`area_size` and `region` come out as floats, and there is no `max_color_distance`. For the gem's
+own `a`/`c` fixtures:
+
+```
+before (ChunkyPNG):  ({"area_size":629,"region":[11,3,48,20],"max_color_distance":187.4})
+after  (libvips):    ({"area_size":684.0,"region":[11.0,3.0,49.0,21.0],"difference_level":0.0653125})
+```
+
+This only surfaced now because a `Comparison` built without an explicit `driver:` defaulted to
+ChunkyPNG. Anyone going through the normal DSL was already on libvips via `driver: :auto`.
+
+#### Custom drivers: there is no migration path
+
+The abstraction is removed whole — the `SnapDiff::Driver` mixin, the `SnapDiff::Drivers` registry
+(`.loaded`, `.available`, `.for`, `.registry`, `.detect_available`), `AVAILABLE_DRIVERS`,
+`SnapDiff::Utils.detect_available_drivers`, and `:auto` selection. **A third-party driver stops
+working on 2.1 and nothing replaces it.** This is a deliberate call, not an oversight: one
+backend is what keeps every option meaning one thing. If you maintain one, say so on the
+[issue tracker](https://github.com/snap-diff/snap_diff-capybara/issues) — that is the only thing
+that can reopen it.
+
+`SnapDiff::Drivers::VipsDriver` survives, and `SnapDiff::Drivers` survives as its namespace — not
+as a registry.
+
+### The whole diff, from the real upgrade
+
+Two files, seventeen lines:
+
+```diff
+  # test/test_helper.rb
+- require "capybara_screenshot_diff/minitest"
+- require "capybara_screenshot_diff/reporters/html"
++ require "snap_diff/integrations/minitest"
++ require "snap_diff/reporters/html"
+
+- Capybara::Screenshot.window_size = [1400, 1400]
+- Capybara::Screenshot::Diff.tolerance = 0.001
++ SnapDiff.config.window_size = [1400, 1400]
++ SnapDiff.config.tolerance = 0.001
+
+- Capybara::Screenshot::Os.name
++ SnapDiff::Os.name
+
+  # test/application_system_test_case.rb
+- include CapybaraScreenshotDiff::DSL
+- include CapybaraScreenshotDiff::Minitest::Assertions
++ include SnapDiff::Minitest::Assertions
+```
+
+### Checklist
+
+- [ ] `grep -rn 'capybara_screenshot_diff\|capybara/screenshot/diff' test/ spec/ features/` — the require lines
+- [ ] `grep -rn 'Capybara::Screenshot\|CapybaraScreenshotDiff' test/ spec/ features/ config/` — constants and settings. These keep working, so this one is a rename-at-leisure list, not a blocker. The exception is `Capybara::Screenshot::Os`, which is genuinely gone
+- [ ] `grep -rn 'driver:\|shift_distance_limit\|silence_deprecations\|SnapDiff.start' .` — the driver-era settings. `shift_distance_limit` and `driver: :chunky_png` now raise rather than going quiet, so the suite will find them for you if you skip this step
+- [ ] Remove `gem "ruby-vips"` and any `chunky_png` / `oily_png` lines from your Gemfile
+- [ ] `bundle install`, then run the suite — baselines do not need re-recording
+
+---
+
+## Upgrading to v2.0 (from v1.x)
+
+> **History.** This section describes **2.0**, the transitional release, where the v1 names still
+> worked and warned. On 2.1 the machinery behind them is gone — only the two entry namespaces
+> survive, as aliases; see [Upgrading to v2.1](#upgrading-to-v21) above. Keep reading only if you
+> are stepping from 1.x through 2.0.
 
 ### Overview
 
@@ -225,7 +477,7 @@ compatibility files internally.
 > only takes effect from the line that sets it, and you cannot set it before the require that
 > defines `SnapDiff`. Under `Bundler.require` there is no earlier moment at all. Use
 > `SNAP_DIFF_SILENCE_DEPRECATIONS=1` in the environment, or
-> `require "snap_diff/deprecation"; SnapDiff.silence_deprecations = true` ahead of everything
+> requiring `snap_diff/deprecation` and setting `SnapDiff.silence_deprecations = true` ahead of everything
 > else.
 
 #### 2. Per-constant warnings — one line per lazily shimmed constant
@@ -259,7 +511,7 @@ warns once per process per subject, through the same channel and the same silenc
 |---|---|---|
 | select the ChunkyPNG driver — `driver: :chunky_png`, `SnapDiff.config.driver = :chunky_png`, or the legacy `Capybara::Screenshot::Diff.driver =` | the `:chunky_png` driver | add `gem "ruby-vips"` (plus the libvips system package) and drop the option |
 | run on `driver: :auto` **without `ruby-vips` installed** | the `:auto` fallback to ChunkyPNG | same — install libvips + `ruby-vips`. This is the case worth reading twice: nothing in your setup says `chunky_png`, so the warning is the only sign that 2.1 will break this process |
-| set `shift_distance_limit` — globally or per screenshot | `shift_distance_limit` (ChunkyPNG-only) | `median_filter_window_size`, `tolerance`, or `color_distance_limit` — see [Configuration](configuration.md#allowed-shift-distance) |
+| set `shift_distance_limit` — globally or per screenshot | `shift_distance_limit` (ChunkyPNG-only) | `median_filter_window_size`, `tolerance`, or `color_distance_limit` — see [Configuration](configuration.md#allowed-shift-distance-removed-in-21) |
 | read `SnapDiff::Drivers.loaded` (the custom-driver registry) | the registry | nothing — custom drivers are removed, see below |
 | read `SnapDiff::Drivers.available` | driver detection | require `ruby-vips` instead of branching on a detected list |
 | `include SnapDiff::Driver` in your own driver class | the driver mixin | nothing — see below |
@@ -903,7 +1155,7 @@ All screenshot baselines are compatible — no data loss.
 ## Need Help?
 
 - **Documentation:** [README.md](../README.md)
-- **Changelog:** [CHANGELOG.md](CHANGELOG.md)
+- **Changelog:** [CHANGELOG.md](../CHANGELOG.md)
 - **Issues:** [GitHub Issues](https://github.com/snap-diff/snap_diff-capybara/issues)
 - **DeepWiki:** [Code Documentation](https://deepwiki.com/snap-diff/snap_diff-capybara)
 

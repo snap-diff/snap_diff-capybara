@@ -16,7 +16,6 @@ require "snap_diff"
 # loaded regardless of what pulled this file in.
 require "capybara/dsl"
 require "snap_diff/config"
-require "snap_diff/drivers"
 require "snap_diff/comparison"
 require "snap_diff/screenshot_matcher"
 require_relative "screenshot_namer"
@@ -55,15 +54,13 @@ module SnapDiff
     #   Whether to validate the screenshot immediately or delay validation.
     # @option options [Array<Integer>] :crop [left, top, right, bottom] Edge coordinates to crop the screenshot to.
     # @option options [Array<Array<Integer>>] :skip_area Array of [left, top, right, bottom] edge coordinates to ignore.
-    # @option options [Numeric] :tolerance (0.001 when the effective driver is vips, `:auto` included) Color tolerance for comparison.
+    # @option options [Numeric] :tolerance (0.001) Color tolerance for comparison.
     #   Represents the maximum allowed ratio of different pixels (0.0-1.0 scale).
     # @option options [Numeric] :color_distance_limit Maximum allowed color distance between pixels.
     #   Uses Euclidean RGBA distance (0-510 scale). Mutually exclusive with :perceptual_threshold.
     # @option options [Numeric] :perceptual_threshold Maximum perceptual color difference (CIE dE00).
-    #   Uses human perception-based scale (0-100+). VIPS only. Takes priority over :color_distance_limit if both set.
-    # @option options [Numeric] :shift_distance_limit Maximum allowed shift distance for pixels.
+    #   Uses human perception-based scale (0-100+). Takes priority over :color_distance_limit if both set.
     # @option options [Numeric] :area_size_limit Maximum allowed difference area size in pixels.
-    # @option options [Symbol] :driver (:auto) The image processing driver to use (:auto, :chunky_png, :vips).
     # @yield Optional readiness block: work that must happen before the page
     #   is captured -- settling lazy-loaded images, `document.fonts.ready`,
     #   waiting on a widget. Runs AFTER the `active?` guard and before the

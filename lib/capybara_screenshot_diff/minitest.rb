@@ -1,14 +1,5 @@
 # frozen_string_literal: true
 
-# Legacy entry point: pre-move, this path transitively loaded the whole gem
-# (via dsl -> umbrella). Preserve that contract for consumers who require
-# only this file.
-require "capybara_screenshot_diff"
-
+# v1 require path, kept as a one-line alias entry (ADR-008 amendment).
+# bootstrap_form (1,643 stars) has exactly this line in its system test case.
 require "snap_diff/integrations/minitest"
-
-module CapybaraScreenshotDiff
-  module Minitest
-    Assertions = SnapDiff::Minitest::Assertions
-  end
-end

@@ -93,7 +93,6 @@ module SnapDiff
         :tolerance,
         :area_size_limit,
         :color_distance_limit,
-        :shift_distance_limit,
         :perceptual_threshold
       ].freeze
 

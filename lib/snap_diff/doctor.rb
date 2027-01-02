@@ -109,83 +109,13 @@ module SnapDiff
       end
     end
 
+    # libvips is the only backend since 2.1: there is nothing to select, so
+    # the check is whether ruby-vips can load it.
     def check_image_backend
       available = detected_drivers
-      configured = configured_driver
+      return check_vips if available.include?(:vips)
 
-      if configured == :auto
-        return check_vips if available.include?(:vips)
-        return check_chunky_png_only if driver_abstraction? && available.include?(:chunky_png)
-
-        return check_no_backend
-      end
-
-      unless configured.is_a?(Symbol)
-        return check("image backend", :fail,
-          "configured driver #{configured.inspect} is not a valid driver (expected a Symbol)",
-          "Set `SnapDiff.config.driver` to a symbol such as :vips, or remove the setting to auto-detect.")
-      end
-
-      case configured
-      when :vips
-        unless available.include?(:vips)
-          return check("image backend", :fail,
-            "configured driver :vips is not available (installed: #{available.inspect})",
-            fix_for_driver(:vips, available))
-        end
-
-        check_vips
-      when :chunky_png
-        unless driver_abstraction?
-          return check("image backend", :fail,
-            "driver :chunky_png was removed in 2.1",
-            fix_for_driver(:chunky_png, available))
-        end
-
-        unless available.include?(:chunky_png)
-          return check("image backend", :fail,
-            "configured driver :chunky_png is not available (installed: #{available.inspect})",
-            fix_for_driver(:chunky_png, available))
-        end
-
-        check("image backend", :warn,
-          "driver :chunky_png is selected; it is deprecated and removed in 2.1",
-          fix_for_driver(:chunky_png, available))
-      else
-        registered = driver_abstraction? && SnapDiff::Drivers.registry.key?(configured)
-        return check("image backend", :ok, "custom driver #{configured.inspect} is registered") if registered
-
-        detail = driver_abstraction? ? ", registered: #{SnapDiff::Drivers.registry.keys.inspect}" : ""
-        check("image backend", :fail,
-          "configured driver #{configured.inspect} is not available (installed: #{available.inspect}#{detail})",
-          fix_for_driver(configured, available))
-      end
-    end
-
-    # The 2.1 deletion removes the driver abstraction (snap_diff/drivers.rb),
-    # leaving libvips as the only backend. Require it lazily so the doctor
-    # loads on both lines and only consults the registry when the constant
-    # the registry reads from is actually initialized.
-    def driver_abstraction?
-      return @driver_abstraction unless @driver_abstraction.nil?
-
-      @driver_abstraction = begin
-        require_driver_abstraction
-        defined?(SnapDiff::Drivers) &&
-          SnapDiff::Drivers.const_defined?(:AVAILABLE_DRIVERS)
-      end
-    end
-
-    def require_driver_abstraction
-      require "snap_diff/drivers"
-    rescue LoadError => e
-      raise unless missing_file?(e, "snap_diff/drivers")
-    end
-
-    def missing_file?(error, feature)
-      return error.path == feature if error.respond_to?(:path) && error.path
-
-      error.message.to_s.include?(feature)
+      check_no_backend
     end
 
     def driver_configurable?
@@ -193,7 +123,7 @@ module SnapDiff
     end
 
     def configured_driver
-      driver_configurable? ? @config.driver : :auto
+      driver_configurable? ? @config.driver : :vips
     end
 
     def check_vips
@@ -211,31 +141,10 @@ module SnapDiff
       check("image backend", :ok, "libvips #{version} via ruby-vips")
     end
 
-    def check_chunky_png_only
-      check("image backend", :warn,
-        "only chunky_png is available; libvips (ruby-vips) was not found and chunky_png is removed in 2.1",
-        "Add `gem \"ruby-vips\"` to your Gemfile and install libvips: `brew install vips` on macOS, `apt-get install libvips-dev` on Debian/Ubuntu.")
-    end
-
     def check_no_backend
       check("image backend", :fail,
         "no image backend installed (need ruby-vips and libvips)",
         "Add `gem \"ruby-vips\"` to your Gemfile and install libvips: `brew install vips` on macOS, `apt-get install libvips-dev` on Debian/Ubuntu.")
-    end
-
-    def fix_for_driver(driver, available)
-      case driver
-      when :vips
-        "Add `gem \"ruby-vips\"` to your Gemfile and install libvips: `brew install vips` on macOS, `apt-get install libvips-dev` on Debian/Ubuntu."
-      when :chunky_png
-        if driver_abstraction?
-          available.include?(:vips) ? "Remove the `driver: :chunky_png` setting to use libvips." : "Add `gem \"chunky_png\"` to your Gemfile, or switch to libvips with `gem \"ruby-vips\"`."
-        else
-          "Remove the `driver:` setting and install libvips: `gem \"ruby-vips\"`, `brew install vips` on macOS, `apt-get install libvips-dev` on Debian/Ubuntu."
-        end
-      else
-        "Remove the `driver:` setting, use an installed driver, or register the custom driver before running the doctor."
-      end
     end
 
     def detect_vips_version
@@ -252,8 +161,6 @@ module SnapDiff
     end
 
     def default_available_drivers
-      return SnapDiff::Drivers::AVAILABLE_DRIVERS if driver_abstraction?
-
       vips_available? ? [:vips] : []
     end
 
@@ -263,8 +170,7 @@ module SnapDiff
       @vips_available = begin
         require "vips"
         true
-      rescue LoadError => e
-        raise unless missing_file?(e, "vips")
+      rescue LoadError
         false
       end
     end
@@ -373,11 +279,7 @@ module SnapDiff
     end
 
     def effective_backend
-      configured = configured_driver
-      return configured unless configured == :auto
-
-      available = detected_drivers
-      available.include?(:vips) ? :vips : available.first
+      :vips
     end
 
     def effective_tolerance

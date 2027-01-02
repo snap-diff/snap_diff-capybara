@@ -105,6 +105,12 @@ class DiffTest < ActiveSupport::TestCase
     assert_equal "b/00_a", build_full_name(:a)
   end
 
+  # "detects available diff drivers" is gone with driver detection itself:
+  # 2.1 removed SnapDiff::Drivers::AVAILABLE_DRIVERS along with the rest of the
+  # abstraction. There is nothing to detect when there is one backend, and
+  # `ruby-vips` is a gemspec runtime dependency, so its absence is a resolver
+  # error rather than a list this gem has to compute.
+
   test "aggregates failures on teardown for Minitest" do
     test_case = SampleMiniTestCase.new(:_test_sample_screenshot_error)
 
