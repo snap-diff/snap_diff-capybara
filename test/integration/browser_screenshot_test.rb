@@ -3,7 +3,13 @@
 require "system_test_case"
 
 class BrowserScreenshotTest < SystemTestCase
+  PRISTINE_INDEX_BASELINE = {}
+
   setup do
+    index_baseline = SnapDiff::SnapManager.path_for("index").path
+    PRISTINE_INDEX_BASELINE[index_baseline] ||= File.binread(index_baseline)
+    File.binwrite(index_baseline, PRISTINE_INDEX_BASELINE[index_baseline])
+
     SnapDiff.config.blur_active_element = true
     @original_tolerance = SnapDiff.config.tolerance
     SnapDiff.config.tolerance = defined?(Vips) ? 0.035 : 0.13
@@ -36,12 +42,6 @@ class BrowserScreenshotTest < SystemTestCase
     if ENV["RECORD_SCREENSHOTS"]
       skip "we record screenshots only in"
     end
-    # The fixture baseline is shared by the whole class; restore the committed
-    # copy before provoking a difference so earlier tests that archived a
-    # capture cannot make this comparison depend on test order.
-    baseline = SnapDiff::SnapManager.path_for("index").path
-    SnapDiff::Vcs.checkout_vcs(SnapDiff.config.root, baseline, baseline)
-
     visit "/"
 
     fill_in "First Field:", with: "Some changes in the field"

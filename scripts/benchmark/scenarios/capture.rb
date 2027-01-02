@@ -19,8 +19,8 @@ module SnapDiffBenchmark
         Capybara.current_driver = :rack_test
 
         output = File.join(fixtures.dir, "captured.png")
-        screenshoter = SnapDiff::Screenshoter.new({}, {driver: :vips})
-        cropper = SnapDiff::Screenshoter.new({crop: SnapDiff::Region.new(0, 0, 800, 500)}, {driver: :vips})
+        screenshoter = SnapDiff::Screenshoter.new({})
+        cropper = SnapDiff::Screenshoter.new({crop: SnapDiff::Region.new(0, 0, 800, 500)})
         written = ->(_) { File.size(output).positive? }
 
         harness.measure("process_screenshot 800x600 PNG", expect: written) do

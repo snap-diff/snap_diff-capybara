@@ -70,7 +70,7 @@ module SnapDiffBenchmark
       end
 
       def self.processed(new_image, base_image)
-        SnapDiff::Comparison.new(new_image, base_image, {driver: :vips}).processed
+        SnapDiff::Comparison.new(new_image, base_image).processed
       end
 
       def self.assertion(name, compare)
