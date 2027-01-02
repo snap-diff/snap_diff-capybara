@@ -45,7 +45,7 @@ class BrowserScreenshotTest < SystemTestCase
     visit "/"
 
     fill_in "First Field:", with: "Some changes in the field"
-    assert_field "First Field:", with: "Some changes in the field"
+    assert_equal "Some changes in the field", find_field("First Field:").value
     # Let the field repaint before the capture: the nested 2.1 gate runs this
     # under a loaded CI runner, where an immediate capture can see the old frame.
     sleep 0.1
