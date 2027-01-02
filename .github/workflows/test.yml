@@ -33,6 +33,10 @@ on:
     # Weekly full-matrix drift check on master, quiet slot.
     - cron: '0 6 * * 1'
   workflow_dispatch:
+  # Merge queue: entries re-run the PR matrix (test + compat lane) on the
+  # queued merge before it lands, so branch protection can gate on CI Gate
+  # without putting the full matrix on every PR push.
+  merge_group:
 
 env:
   BUNDLE_GEMFILE: gemfiles/rails81_gems.rb
@@ -49,7 +53,9 @@ env:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # A merge-queue entry must run to completion; cancelling it leaves the queue
+  # without a verdict.
+  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
 
 jobs:
   # The one gate that runs on every PR and master push: the full suite on the
@@ -157,14 +163,19 @@ jobs:
             puts "The HTML report is in the `coverage` artifact."
           ' >> "$GITHUB_STEP_SUMMARY"
 
-  # Cheap compatibility cover on master: one cell on the oldest supported pair
-  # (Ruby 3.2 is the gemspec floor) and two mid-span pairs, so a merge that
-  # breaks a supported Ruby/Rails floor is caught on the merge rather than at
-  # the next weekly run. The full cross product is on the weekly drift check,
-  # dispatch and the 'full-ci' label.
+  # Cheap compatibility cover: one cell on the oldest supported pair (Ruby 3.2
+  # is the gemspec floor) and two mid-span pairs, so a supported Ruby/Rails
+  # floor breaks on the PR rather than on master. It runs wherever the master
+  # push matrix runs (PR pushes, master pushes and merge-queue entries), so a
+  # green PR has exercised exactly the cells a merge will run -- when this lane
+  # was master-only, both recent red master runs came from these cells. The
+  # full cross product stays on the weekly drift check, dispatch and 'full-ci'.
   matrix-compat:
     name: Test Ruby & Rails (compat)
-    if: github.ref == 'refs/heads/master' && github.event_name == 'push'
+    if: >
+      github.event_name == 'pull_request' ||
+      github.event_name == 'merge_group' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/master')
     needs: [ test ]
     runs-on: ubuntu-latest
     # ~1 min of setup plus one 8-min attempt (2x the 4-min allowance that

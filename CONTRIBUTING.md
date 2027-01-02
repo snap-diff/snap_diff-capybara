@@ -105,17 +105,18 @@ What runs where, when the path filters match:
 
 | Trigger | Jobs |
 |---------|------|
-| Every matching PR push and `master` push | `Test` (full suite, Ruby 4.0 / Rails 8.1, vips, coverage, failure screenshots) and `CI Gate` |
+| Every matching PR push, `master` push and merge-queue entry | `Test` (full suite, Ruby 4.0 / Rails 8.1, vips, coverage, failure screenshots), `Test Ruby & Rails (compat)` — three cells: Ruby 3.2/7.1 (the gemspec floor), 3.4/7.2, 3.4/8.0 — and `CI Gate` |
 | Every matching PR push | `Lint` (Standard Ruby + yamllint) — `master` pushes do not re-lint |
-| Matching `master` push only | `Test Ruby & Rails (compat)` — three cells: Ruby 3.2/7.1 (the gemspec floor), 3.4/7.2, 3.4/8.0 |
 | PR carrying the **`full-ci`** label | the full `Test Ruby & Rails` matrix (13 cells, including the experimental edge cell and Ruby 3.2), `Test Drivers` (6 cells), `Test JRuby` |
 | Weekly cron and manual dispatch | the full matrix, `Test Drivers`, `Test JRuby`, and `Test Report Upload` (dispatch only) |
 
-**A pull request therefore runs only the critical jobs** — Lint, `Test` and the
-gate — so the full version matrix, the driver matrix and JRuby do not run on
-it. The slim `compat` lane on `master` catches breakage of a supported
-Ruby/Rails floor on the merge; everything else waits for the weekly drift run
-unless you ask for it.
+**A green PR now means the same thing as a green `master` push**: a pull
+request runs every job that a merge to `master` runs — Lint, `Test`, the
+three-cell `compat` lane and the gate — so a Ruby/Rails-floor breakage shows
+up on the PR instead of on `master`. The `compat` lane costs about two
+machine-minutes per cell, and superseded pushes are cancelled. The full
+version matrix, the driver matrix and JRuby stay off ordinary PRs and wait for
+the weekly drift run unless you ask for them.
 
 **Add `full-ci` by hand** when a change is version-sensitive and you want the
 answer before merging rather than after: anything conditional on `defined?`,
@@ -129,8 +130,15 @@ separate minimal-setup job exists anymore.
 The full matrix is a **13-cell set** (the 3×4 cross product minus Ruby 4.0 ×
 Rails 7.1, plus the Ruby 4.0 edge-Rails cell and a Ruby 3.2 / Rails 7.1 floor
 cell, ~36 min) and only runs on the weekly cron, dispatch or `full-ci`; the
-`master` compat lane keeps three representative pairs (~8 min). Combinations
-outside both are not proven on every merge; that is the trade.
+compat lane keeps three representative pairs and runs on PRs as well as
+`master` (~2 min per cell, in parallel after `Test`). Combinations outside
+both are not proven on every merge; that is the trade.
+
+**Branch protection:** require the single **`CI Gate`** check on `master`.
+Its name does not change when the matrix changes shape, and it passes when the
+optional tiers are skipped. If the repository enables a merge queue,
+`test.yml` also listens for `merge_group`, so the same matrix re-runs on the
+queued merge before it lands.
 
 Two things about reading CI results here:
 
