@@ -21,24 +21,35 @@ require "rbconfig"
 # stub screenshoter keep them browser-free and fast.
 class DocumentedQuickStartTest < ActiveSupport::TestCase
   PROJECT_ROOT = Pathname.new(__dir__).join("../..").expand_path
+  QUICK_START_DOC = PROJECT_ROOT.join("docs/snapdiff.md")
 
-  DOC_FILES = [PROJECT_ROOT.join("README.md"), *Dir[PROJECT_ROOT.join("docs/*.md")].map { |path| Pathname.new(path) }]
-    .sort.freeze
-
-  REQUIRE_PATTERN = /(?<!\w)require\b\s*\(?\s*["'](snap_diff(?:\/[^"']*)?)["']/
+  REQUIRE_CALL_PATTERN = /(?<!\w)require\b\s*\(?\s*((?:(?:"[^"]*"|'[^']*')\s*)+)/
+  STRING_LITERAL_PATTERN = /"([^"]*)"|'([^']*)'/
   NONEXISTENT_CONTEXT = /LoadError|no such file|does not exist|doesn't exist|not a file/i
+
+  # The only snap_diff/ require path the docs deliberately show as missing.
+  # Any other missing path is a broken doc even if it sits next to this note.
+  DOCUMENTED_NONEXISTENT = {
+    "snap_diff/minitest" => "documented as a LoadError; integrations live under snap_diff/integrations/"
+  }.freeze
 
   # Every supported setup path the docs are expected to keep showing.
   DOCUMENTED_PATHS = %w[
     snap_diff
+    snap_diff/dsl
     snap_diff/integrations/minitest
     snap_diff/integrations/rspec
     snap_diff/integrations/cucumber
+    snap_diff/reporting
     snap_diff/static
   ].freeze
 
   test 'every require "snap_diff/..." shown in the docs resolves to a file under lib/' do
-    occurrences = DOC_FILES.flat_map do |file|
+    if ENV["SNAP_DIFF_DELETED_TREE"]
+      skip "the 2.1 deletion simulation removes lib files without rewriting the docs"
+    end
+
+    occurrences = doc_files(PROJECT_ROOT).flat_map do |file|
       documented_requires(file.read).map { |occurrence| occurrence.merge(file: file) }
     end
 
@@ -47,6 +58,13 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
     paths = occurrences.map { |occurrence| occurrence[:path] }.uniq
     DOCUMENTED_PATHS.each do |path|
       assert_includes paths, path, "the docs no longer show require \"#{path}\""
+    end
+
+    DOCUMENTED_NONEXISTENT.each do |path, reason|
+      matches = occurrences.select { |occurrence| occurrence[:path] == path }
+      refute_empty matches, "stale allowlist entry for #{path}: no longer shown in the docs"
+      assert matches.all? { |occurrence| documented_nonexistent?(occurrence) },
+        "#{path} is no longer documented as nonexistent (#{reason})"
     end
 
     missing = occurrences.reject { |occurrence| resolved_or_documented_missing?(occurrence) }
@@ -66,16 +84,64 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
       `require "snap_diff/minitest"` raises `LoadError` — there is no such file.
     MD
 
-    missing = documented_requires(markdown).reject { |occurrence| resolved_or_documented_missing?(occurrence) }
+    assert_equal ["snap_diff/does_not_exist"], missing_requires(markdown)
+  end
 
-    assert_equal ["snap_diff/does_not_exist"], missing.map { |occurrence| occurrence[:path] }
+  test "the documented-require check does not exempt a broken require near the documented LoadError note" do
+    markdown = <<~MD
+      require "snap_diff/does_not_exist"
+      `require "snap_diff/minitest"` raises `LoadError` — there is no such file.
+    MD
+
+    assert_equal ["snap_diff/does_not_exist"], missing_requires(markdown)
+  end
+
+  test "the documented-require check requires the LoadError note itself" do
+    assert_equal ["snap_diff/minitest"], missing_requires(%(require "snap_diff/minitest"\n))
+  end
+
+  test "the documented-require check catches requires split across lines" do
+    split_path = <<~MD
+      require "snap_diff/integrations/
+      does_not_exist"
+    MD
+    split_keyword = <<~MD
+      require
+        "snap_diff/does_not_exist"
+    MD
+
+    assert_equal ["snap_diff/integrations/does_not_exist"], missing_requires(split_path)
+    assert_equal ["snap_diff/does_not_exist"], missing_requires(split_keyword)
+  end
+
+  test "the documented-require scan finds nested guides under docs/" do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      root.join("docs/nested").mkpath
+      root.join("README.md").write("")
+      root.join("docs/nested/guide.md").write(%(require "snap_diff/does_not_exist"\n))
+
+      assert_includes doc_files(root).map { |file| file.basename.to_s }, "guide.md"
+      occurrences = doc_files(root).flat_map { |file| documented_requires(file.read) }
+      assert_equal ["snap_diff/does_not_exist"], occurrences.map { |occurrence| occurrence[:path] }
+    end
+  end
+
+  test "quick-start snippets name the require paths the probes exercise" do
+    assert_includes quick_start_requires("Minitest"), "snap_diff/integrations/minitest"
+    assert_includes quick_start_requires("RSpec"), "snap_diff/integrations/rspec"
+    assert_includes quick_start_requires("Cucumber"), "snap_diff/integrations/cucumber"
+    assert_includes quick_start_requires("Static"), "snap_diff/static"
+    assert_includes quick_start_requires("Frameworks other"), "snap_diff/dsl"
+    assert_includes quick_start_requires("Frameworks other"), "snap_diff/reporting"
   end
 
   test "Rails/Minitest quick start: documented require, mixin, and assertion work" do
-    run_probe(<<~'RUBY')
+    require_path = quick_start_require("Minitest", "snap_diff/integrations/minitest")
+    script = <<~'RUBY'.sub("__REQUIRE_PATH__", require_path)
       require "tmpdir"
       require "pathname"
-      require "snap_diff/integrations/minitest"
+      require "__REQUIRE_PATH__"
 
       SnapDiff.silence_deprecations = true
       TEST_IMAGES_DIR = Pathname.new(File.expand_path("test/fixtures/images")).freeze
@@ -95,6 +161,7 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
         SnapDiff.config.save_path = "doc/screenshots"
         SnapDiff.config.add_os_path = false
         SnapDiff.config.add_driver_path = false
+        SnapDiff.config.record = :once
         SnapDiff.config.screenshoter = ScreenshoterStub
 
         test_class = Class.new(Minitest::Test) do
@@ -119,16 +186,18 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
 
       puts "PROBE OK"
     RUBY
+    run_probe(script)
   end
 
   test "RSpec quick start: documented require, matcher, and assertion work" do
-    run_probe(<<~'RUBY')
+    require_path = quick_start_require("RSpec", "snap_diff/integrations/rspec")
+    script = <<~'RUBY'.sub("__REQUIRE_PATH__", require_path)
       require "tmpdir"
       require "pathname"
       require "stringio"
       require "capybara"
       require "rspec/core"
-      require "snap_diff/integrations/rspec"
+      require "__REQUIRE_PATH__"
 
       SnapDiff.silence_deprecations = true
       TEST_IMAGES_DIR = Pathname.new(File.expand_path("test/fixtures/images")).freeze
@@ -145,6 +214,7 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
         SnapDiff.config.save_path = "doc/screenshots"
         SnapDiff.config.add_os_path = false
         SnapDiff.config.add_driver_path = false
+        SnapDiff.config.record = :once
         SnapDiff.config.screenshoter = ScreenshoterStub
 
         output = StringIO.new
@@ -155,6 +225,8 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
 
       puts "PROBE OK"
     RUBY
+    output = run_probe(script)
+    assert_match(/0 verified, 0 changed, 1 new/, output, "the RSpec quick-start matcher did not record a screenshot assertion")
   end
 
   # The cucumber gem is not in the development bundle (gems.rb comments it
@@ -163,9 +235,11 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
   # DSL surface, then require the documented path and run the registered hooks
   # around a real assertion.
   test "Cucumber quick start: documented require, World DSL, and assertion work" do
-    run_probe(<<~'RUBY')
+    require_path = quick_start_require("Cucumber", "snap_diff/integrations/cucumber")
+    script = <<~'RUBY'.sub("__REQUIRE_PATH__", require_path)
       require "tmpdir"
       require "pathname"
+      require "stringio"
 
       module CucumberProbe
         WORLD = Class.new
@@ -189,7 +263,7 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
         CucumberProbe::HOOKS[:after_all] << block
       end
 
-      require "snap_diff/integrations/cucumber"
+      require "__REQUIRE_PATH__"
 
       SnapDiff.silence_deprecations = true
       TEST_IMAGES_DIR = Pathname.new(File.expand_path("test/fixtures/images")).freeze
@@ -214,6 +288,7 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
         SnapDiff.config.save_path = "doc/screenshots"
         SnapDiff.config.add_os_path = false
         SnapDiff.config.add_driver_path = false
+        SnapDiff.config.record = :once
         SnapDiff.config.screenshoter = ScreenshoterStub
 
         world = CucumberProbe::WORLD.new
@@ -221,16 +296,30 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
         world.assert_matches_screenshot("a")
         statuses = SnapDiff.session.assertions.map(&:status)
         raise "unexpected assertion statuses: #{statuses.inspect}" unless statuses == [:new]
+        raise "screenshot was not captured" unless SnapDiff::SnapManager.snapshot("a").path.exist?
         CucumberProbe::HOOKS[:after].first.call(scenario)
+
+        stderr = StringIO.new
+        original_stderr = $stderr
+        $stderr = stderr
+        begin
+          CucumberProbe::HOOKS[:after_all].first.call
+        ensure
+          $stderr = original_stderr
+        end
+        raise "finalization reported errors: #{stderr.string}" unless stderr.string.empty?
       end
 
-      CucumberProbe::HOOKS[:after_all].first.call
       puts "PROBE OK"
     RUBY
+    run_probe(script)
   end
 
-  test "non-Rails Capybara quick start: documented requires, SnapDiff.serve, and assertion work" do
-    run_probe(<<~'RUBY')
+  test "non-Rails Capybara quick start: documented generic requires, DSL, and lifecycle work" do
+    requires = quick_start_requires("Frameworks other")
+    assert_includes requires, "snap_diff/dsl"
+    assert_includes requires, "snap_diff/reporting"
+    script = <<~'RUBY'
       require "tmpdir"
       require "pathname"
       require "snap_diff/dsl"
@@ -247,9 +336,54 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
         raise "SnapDiff::Reporting lacks register"
       end
 
-      require "snap_diff/static"
+      Capybara.app = ->(_env) { [200, {"content-type" => "text/html"}, ["<html><body>ok</body></html>"]] }
+
+      Dir.mktmpdir do |dir|
+        SnapDiff.config.root = dir
+        SnapDiff.config.save_path = "doc/screenshots"
+        SnapDiff.config.add_os_path = false
+        SnapDiff.config.add_driver_path = false
+        SnapDiff.config.record = :once
+        SnapDiff.config.screenshoter = ScreenshoterStub
+
+        subject = Class.new { include SnapDiff::DSL }.new
+        SnapDiff::BrowserHelpers.resize_window_if_needed
+        subject.assert_matches_screenshot("a")
+        statuses = SnapDiff.session.assertions.map(&:status)
+        raise "unexpected assertion statuses: #{statuses.inspect}" unless statuses == [:new]
+        SnapDiff.session.verify
+        unless SnapDiff.pending_screenshots_message.nil?
+          raise "unexpected pending message: #{SnapDiff.pending_screenshots_message}"
+        end
+        SnapDiff.reset
+        raise "SnapDiff.reset did not clear the session" unless SnapDiff.session.assertions.empty?
+        SnapDiff::Reporting.finalize!
+      end
+
+      puts "PROBE OK"
+    RUBY
+    run_probe(script)
+  end
+
+  test "static sites quick start: snap_diff/static loads its own dependencies and SnapDiff.serve works" do
+    require_path = quick_start_require("Static", "snap_diff/static")
+    script = <<~'RUBY'.sub("__REQUIRE_PATH__", require_path)
+      require "tmpdir"
+      require "pathname"
+      require "__REQUIRE_PATH__"
+
+      SnapDiff.silence_deprecations = true
+      TEST_IMAGES_DIR = Pathname.new(File.expand_path("test/fixtures/images")).freeze
+      require "support/screenshoter_stub"
+
       unless SnapDiff.respond_to?(:serve)
         raise "SnapDiff.serve is not defined"
+      end
+      unless defined?(SnapDiff::DSL) && SnapDiff::DSL.instance_methods.include?(:assert_matches_screenshot)
+        raise "snap_diff/static did not load SnapDiff::DSL"
+      end
+      unless defined?(SnapDiff::Reporting) && SnapDiff::Reporting.respond_to?(:finalize!)
+        raise "snap_diff/static did not load SnapDiff::Reporting"
       end
 
       Dir.mktmpdir do |site|
@@ -262,41 +396,64 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
           SnapDiff.config.save_path = "doc/screenshots"
           SnapDiff.config.add_os_path = false
           SnapDiff.config.add_driver_path = false
+          SnapDiff.config.record = :once
           SnapDiff.config.screenshoter = ScreenshoterStub
 
           subject = Class.new { include SnapDiff::DSL }.new
-          SnapDiff::BrowserHelpers.resize_window_if_needed
           subject.assert_matches_screenshot("a")
           statuses = SnapDiff.session.assertions.map(&:status)
           raise "unexpected assertion statuses: #{statuses.inspect}" unless statuses == [:new]
-          SnapDiff.session.verify
-          unless SnapDiff.pending_screenshots_message.nil?
-            raise "unexpected pending message: #{SnapDiff.pending_screenshots_message}"
-          end
+          raise "screenshot was not captured" unless SnapDiff::SnapManager.snapshot("a").path.exist?
           SnapDiff.reset
-          raise "SnapDiff.reset did not clear the session" unless SnapDiff.session.assertions.empty?
+          SnapDiff::Reporting.finalize!
         end
       end
 
-      SnapDiff::Reporting.finalize!
       puts "PROBE OK"
     RUBY
+    run_probe(script)
   end
 
   private
 
+  def doc_files(root)
+    files = [root.join("README.md")]
+    files.concat(Dir[root.join("docs/**/*.md")].map { |path| Pathname.new(path) })
+    files.select(&:file?).sort
+  end
+
   def documented_requires(text)
     lines = text.lines
-    lines.each_with_index.flat_map do |line, index|
-      line.scan(REQUIRE_PATTERN).map do |(path)|
-        context = lines[index, 2].join
-        {path: path, line: index + 1, context: context}
-      end
+    matches = []
+    text.to_enum(:scan, REQUIRE_CALL_PATTERN).each do
+      match = Regexp.last_match
+      path = match[1].scan(STRING_LITERAL_PATTERN).map { |double, single| double || single }.join.gsub(/\s+/, "")
+      next unless path == "snap_diff" || path.start_with?("snap_diff/")
+
+      start_line = text[0...match.begin(0)].count("\n") + 1
+      end_line = text[0...match.end(0)].count("\n") + 1
+      context = lines[(start_line - 1), (end_line - start_line + 2)].join
+      matches << {path: path, line: start_line, context: context}
     end
+    matches
+  end
+
+  def missing_requires(text)
+    documented_requires(text)
+      .reject { |occurrence| resolved_or_documented_missing?(occurrence) }
+      .map { |occurrence| occurrence[:path] }
   end
 
   def resolved_or_documented_missing?(occurrence)
-    lib_file(occurrence[:path]).file? || NONEXISTENT_CONTEXT.match?(occurrence[:context])
+    lib_file(occurrence[:path]).file? || documented_nonexistent?(occurrence)
+  end
+
+  def documented_nonexistent?(occurrence)
+    path = occurrence[:path]
+    return false unless DOCUMENTED_NONEXISTENT.key?(path)
+
+    context = occurrence[:context]
+    NONEXISTENT_CONTEXT.match?(context) && context.include?(path)
   end
 
   def lib_file(path)
@@ -307,6 +464,45 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
     end
   end
 
+  def quick_start_requires(keyword)
+    lines = QUICK_START_DOC.read.lines
+    heading_index = markdown_heading_index(lines, keyword)
+    raise "no quick-start section for #{keyword} in #{QUICK_START_DOC}" unless heading_index
+
+    section = []
+    in_fence = false
+    lines[(heading_index + 1)..].each do |line|
+      if line.start_with?("```")
+        in_fence = !in_fence
+        section << line
+        next
+      end
+      break if !in_fence && line.match?(/^\#{1,3}\s+/)
+      section << line
+    end
+    documented_requires(section.join).map { |occurrence| occurrence[:path] }
+  end
+
+  def markdown_heading_index(lines, keyword)
+    in_fence = false
+    lines.each_with_index do |line, index|
+      if line.start_with?("```")
+        in_fence = !in_fence
+        next
+      end
+      next if in_fence
+      return index if line.match?(/^\#{1,3}\s+.*#{Regexp.escape(keyword)}/i)
+    end
+    nil
+  end
+
+  def quick_start_require(keyword, expected_path)
+    requires = quick_start_requires(keyword)
+    assert_includes requires, expected_path,
+      "the #{keyword} quick-start snippet no longer requires #{expected_path}"
+    expected_path
+  end
+
   def run_probe(script)
     output, status = Open3.capture2e(
       RbConfig.ruby, "-Ilib", "-Itest", "-e", script,
@@ -314,5 +510,6 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
     )
     assert status.success?, "quick-start probe failed (exit #{status.exitstatus}):\n#{output}"
     assert_includes output, "PROBE OK"
+    output
   end
 end
