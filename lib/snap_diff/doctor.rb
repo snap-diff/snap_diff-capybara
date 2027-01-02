@@ -128,24 +128,24 @@ module SnapDiff
           "Set `SnapDiff.config.driver` to a symbol such as :vips, or remove the setting to auto-detect.")
       end
 
-      registered = Drivers.registry.key?(configured)
-      return check("image backend", :ok, "custom driver #{configured.inspect} is registered") if registered
-
-      unless available.include?(configured)
-        return check("image backend", :fail,
-          "configured driver #{configured.inspect} is not available (installed: #{available.inspect})",
-          fix_for_driver(configured, available))
-      end
-
       case configured
-      when :vips
-        check_vips
-      when :chunky_png
+      when :vips, :chunky_png
+        unless available.include?(configured)
+          return check("image backend", :fail,
+            "configured driver #{configured.inspect} is not available (installed: #{available.inspect})",
+            fix_for_driver(configured, available))
+        end
+        return check_vips if configured == :vips
+
         check("image backend", :warn,
           "driver :chunky_png is selected; it is deprecated and removed in 2.1",
           fix_for_driver(:chunky_png, available))
       else
-        check("image backend", :ok, "custom driver #{configured.inspect} configured")
+        return check("image backend", :ok, "custom driver #{configured.inspect} is registered") if Drivers.registry.key?(configured)
+
+        check("image backend", :fail,
+          "configured driver #{configured.inspect} is not available (installed: #{available.inspect}, registered: #{Drivers.registry.keys.inspect})",
+          fix_for_driver(configured, available))
       end
     end
 

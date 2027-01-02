@@ -130,6 +130,26 @@ class DoctorTest < ActiveSupport::TestCase
     assert_match(/Remove the `driver: :chunky_png` setting/, result.fix)
   end
 
+  test "registered built-in drivers do not mask availability or deprecation checks" do
+    added = []
+    %i[chunky_png vips].each do |driver|
+      next if SnapDiff::Drivers.registry.key?(driver)
+
+      SnapDiff::Drivers.registry[driver] = Class.new
+      added << driver
+    end
+
+    SnapDiff.config.driver = :chunky_png
+    chunky = check(build_doctor(available: [:vips, :chunky_png]).run, "image backend")
+    assert_equal :warn, chunky.status
+
+    SnapDiff.config.driver = :vips
+    missing = check(build_doctor(available: [:chunky_png]).run, "image backend")
+    assert_equal :fail, missing.status
+  ensure
+    added.each { |driver| SnapDiff::Drivers.registry.delete(driver) }
+  end
+
   test "image backend fails when the configured driver is not loadable" do
     SnapDiff.config.driver = :vips
     result = check(build_doctor(available: [:chunky_png]).run, "image backend")
