@@ -113,72 +113,6 @@ class DoctorTest < ActiveSupport::TestCase
     assert_match(/brew install vips/, result.fix)
   end
 
-  test "image backend warns when only chunky_png is available" do
-    result = check(build_doctor(available: [:chunky_png]).run, "image backend")
-
-    assert_equal :warn, result.status
-    assert_match(/chunky_png/, result.summary)
-    assert_match(/ruby-vips/, result.fix)
-  end
-
-  test "image backend warns when driver chunky_png is explicitly configured" do
-    SnapDiff.config.driver = :chunky_png
-    result = check(build_doctor(available: [:vips, :chunky_png]).run, "image backend")
-
-    assert_equal :warn, result.status
-    assert_match(/removed in 2\.1/, result.summary)
-    assert_match(/Remove the `driver: :chunky_png` setting/, result.fix)
-  end
-
-  test "registered built-in drivers do not mask availability or deprecation checks" do
-    added = []
-    %i[chunky_png vips].each do |driver|
-      next if SnapDiff::Drivers.registry.key?(driver)
-
-      SnapDiff::Drivers.registry[driver] = Class.new
-      added << driver
-    end
-
-    SnapDiff.config.driver = :chunky_png
-    chunky = check(build_doctor(available: [:vips, :chunky_png]).run, "image backend")
-    assert_equal :warn, chunky.status
-
-    SnapDiff.config.driver = :vips
-    missing = check(build_doctor(available: [:chunky_png]).run, "image backend")
-    assert_equal :fail, missing.status
-  ensure
-    added.each { |driver| SnapDiff::Drivers.registry.delete(driver) }
-  end
-
-  test "image backend fails when the configured driver is not loadable" do
-    SnapDiff.config.driver = :vips
-    result = check(build_doctor(available: [:chunky_png]).run, "image backend")
-
-    assert_equal :fail, result.status
-    assert_match(/configured driver :vips is not available/, result.summary)
-    assert_match(/ruby-vips/, result.fix)
-  end
-
-  test "image backend accepts a custom driver registered in Drivers.registry" do
-    SnapDiff::Drivers.registry[:my_driver] = Class.new
-    SnapDiff.config.driver = :my_driver
-    result = check(build_doctor(available: [:vips]).run, "image backend")
-
-    assert_equal :ok, result.status
-    assert_match(/custom driver :my_driver is registered/, result.summary)
-  ensure
-    SnapDiff::Drivers.registry.delete(:my_driver)
-  end
-
-  test "image backend rejects a non-Symbol configured driver" do
-    SnapDiff.config.driver = "vips"
-    result = check(build_doctor(available: [:vips]).run, "image backend")
-
-    assert_equal :fail, result.status
-    assert_match(/not a valid driver/, result.summary)
-    assert_match(/expected a Symbol/, result.summary)
-  end
-
   test "image backend reports the libvips version" do
     result = check(build_doctor(available: [:vips], vips_version: "8.19.0").run, "image backend")
 
@@ -288,13 +222,12 @@ class DoctorTest < ActiveSupport::TestCase
     assert_equal :warn, check(checks, "baselines").status
   end
 
-  test "configuration reports driver, tolerance, save path and record mode" do
+  test "configuration reports tolerance, save path and record mode" do
     SnapDiff.config.tolerance = 0.002
     SnapDiff.config.record = :once
     result = check(build_doctor.run, "configuration")
 
     assert_equal :ok, result.status
-    assert_includes result.summary, "driver=:auto"
     assert_includes result.summary, "tolerance=0.002"
     assert_includes result.summary, "save_path=\"doc/screenshots\""
     assert_includes result.summary, "record=:once"
@@ -343,7 +276,6 @@ class DoctorTest < ActiveSupport::TestCase
   end
 
   test "configuration warns that libvips ignores color_distance_limit" do
-    SnapDiff.config.driver = :vips
     SnapDiff.config.perceptual_threshold = 2.0
     SnapDiff.config.color_distance_limit = 5
     result = check(build_doctor(available: [:vips]).run, "configuration")
@@ -351,17 +283,6 @@ class DoctorTest < ActiveSupport::TestCase
     assert_equal :warn, result.status
     assert_match(/libvips ignores color_distance_limit/, result.summary)
     assert_match(/Remove `color_distance_limit`/, result.fix)
-  end
-
-  test "configuration warns that chunky_png ignores perceptual_threshold" do
-    SnapDiff.config.driver = :chunky_png
-    SnapDiff.config.perceptual_threshold = 2.0
-    SnapDiff.config.color_distance_limit = 5
-    result = check(build_doctor(available: [:chunky_png]).run, "configuration")
-
-    assert_equal :warn, result.status
-    assert_match(/chunky_png ignores perceptual_threshold/, result.summary)
-    assert_match(/Remove `perceptual_threshold`/, result.fix)
   end
 
   test "baselines are ok when committed files exist under the screenshot path" do
