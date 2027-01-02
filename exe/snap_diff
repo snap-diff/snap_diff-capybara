@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "snap_diff"
+require "snap_diff/cli"
+
+exit SnapDiff::CLI.run(ARGV)

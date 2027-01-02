@@ -339,6 +339,8 @@ still lists the screenshot in `snap_diff_report.html`, marked "could not render"
 
 **Requirements:** Ruby 3.2+, Capybara 2–3. Rails 7.1+ for Rails integration; non-Rails projects supported via `SnapDiff.serve()`. For the `:vips` driver (recommended, and the only backend from 2.1 on): [libvips 8.9+](https://libvips.github.io/libvips/install.html). On macOS: `brew install vips`. On Ubuntu: `apt-get install libvips-dev`.
 
+Check your setup with `bundle exec snap_diff doctor` — it verifies the Ruby version, image backend, git repository state, screenshot path, configuration and baselines, and prints a fix for anything missing. See [Setup Doctor](docs/doctor.md).
+
 ## Docs
 
 - [SnapDiff — the canonical API](docs/snapdiff.md) — setup, config, object map, custom drivers & reporters, canonical names only
@@ -351,6 +353,7 @@ still lists the screenshot in `snap_diff_report.html`, marked "could not render"
 - [Web UI & Custom Reporters](docs/reporters.md) — interactive report, custom reporters
 - [AI-Assisted Triage](docs/ai.md) — optional flaky/intentional/real_bug classification, pluggable backends
 - [Benchmarks](docs/benchmarks.md) — measuring the capture, baseline-lookup, comparison and reporting paths
+- [Setup Doctor](docs/doctor.md) — `snap_diff doctor` checks and exit codes
 
 ## Development
 
