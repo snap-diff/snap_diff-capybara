@@ -11,13 +11,9 @@ Stop shipping UI bugs. Take screenshots in your Capybara tests, commit baselines
 
 **Why this gem?** Baselines live in git — review UI changes in pull requests like you review code. Runs offline, works in CI, zero vendor lock-in. Unlike Percy/Chromatic (paid SaaS), nothing to sign up for. Unlike BackstopJS, no Node required.
 
-> **Compatibility:** new projects install `snap_diff-capybara` and use the canonical
-> `SnapDiff` names shown on this page. Install one name, never both — with both
-> `snap_diff-capybara` and `capybara-screenshot-diff` in a Gemfile the gem raises
-> `SnapDiff::DualInstallError` at require time. 2.0 keeps the legacy
-> `Capybara::Screenshot::Diff` / `CapybaraScreenshotDiff` names working while warning about
-> what 2.1 removes; gem names, pinning, deprecation warnings and the 1.x migration are
-> covered in the [upgrade guide](docs/UPGRADING.md).
+> **2.1 removed the v1 implementation and the driver abstraction.** Everything lives under `SnapDiff` now. The ChunkyPNG driver, the `driver:` setting and `shift_distance_limit` are gone; libvips is the only backend, and `ruby-vips` is a runtime dependency of the gem. The old `Capybara::Screenshot::Diff` / `CapybaraScreenshotDiff` names and the v1 require paths still load as same-object aliases of `SnapDiff`, and the removed `driver` / `shift_distance_limit` setters raise an `ArgumentError` naming the replacement instead of disappearing silently. 2.0 was the transitional release where everything that died warned. Coming from 1.x or 2.0? The [upgrade guide](docs/UPGRADING.md) has the change list.
+>
+> The gem is published under two names — [`snap_diff-capybara`](https://rubygems.org/gems/snap_diff-capybara) (matching this repository) and [`capybara-screenshot-diff`](https://rubygems.org/gems/capybara-screenshot-diff) — with identical content and versions. Install either; don't install both.
 
 ## Install
 
@@ -26,7 +22,7 @@ Add the gem and its image backend to your Gemfile:
 ```ruby
 # Gemfile
 gem "snap_diff-capybara", "~> 2.0.0"   # 2.0.0 is out; ~> 2.0.0 tracks 2.0.x
-gem "ruby-vips"                         # image backend (needs libvips, below)
+# ruby-vips is a runtime dependency since 2.1; libvips itself is a system package (below)
 ```
 
 `"~> 2.0.0"` resolves to 2.0.0 and later 2.0.x releases, never 2.1 (a looser `"~> 2.0"`
@@ -410,9 +406,9 @@ If screenshots differ between CI and local, set a comparison threshold:
 
 ```ruby
 SnapDiff.configure do |config|
-  config.window_size = [1280, 1024]            # consistent viewport
-  config.perceptual_threshold = 2.0            # ignore anti-aliasing (VIPS only)
-  # or: config.tolerance = 0.001               # percentage-based (default for VIPS)
+  config.window_size = [1280, 1024]        # consistent viewport
+  config.perceptual_threshold = 2.0        # ignore anti-aliasing
+  # or: config.tolerance = 0.001           # percentage-based (the default)
 end
 ```
 
@@ -447,7 +443,7 @@ Set `window_size` for consistent dimensions and use `perceptual_threshold: 2.0` 
 <details>
 <summary><strong>Will this slow down my tests?</strong></summary>
 
-Comparisons add ~50ms per image with VIPS. If you add `chunky_png` to your Gemfile instead, it is used as a pure-Ruby fallback (slower, no system dependency, and removed in 2.1). `stability_time_limit` adds wait time — keep it low (0.1-0.5s) or use `disable_animations` instead.
+Comparisons add ~50ms per image. `stability_time_limit` adds wait time — keep it low (0.1-0.5s) or use `disable_animations` instead.
 </details>
 
 <details>
@@ -465,18 +461,17 @@ still lists the screenshot in `snap_diff_report.html`, marked "could not render"
 
 ## Installation
 
-**Requirements:** Ruby 3.2+, Capybara 2–3, and the image backend — `ruby-vips` plus [libvips 8.9+](https://libvips.github.io/libvips/install.html) (`brew install vips` on macOS, `sudo apt-get install libvips-dev` on Ubuntu). Rails 7.1+ for Rails system tests; non-Rails projects work with plain Capybara or `SnapDiff.serve()`.
+**Requirements:** Ruby 3.2+. Rails 7.1+ for Rails integration; non-Rails projects supported via `SnapDiff.serve()`. Comparison runs on [libvips](https://libvips.github.io/libvips/install.html) (8.9+), a system package: `brew install vips` on macOS, `apt-get install libvips-dev` on Ubuntu. The `ruby-vips` binding is a runtime dependency of this gem since 2.1, so Bundler installs it for you.
 
 Check your setup with `bundle exec snap_diff doctor` — it verifies the Ruby version, image backend, git repository state, screenshot path, configuration and baselines, and prints a fix for anything missing. See [Setup Doctor](docs/doctor.md).
 
 ## Docs
 
-- [SnapDiff — the canonical API](docs/snapdiff.md) — setup, config, object map, custom drivers & reporters, canonical names only
-- [Upgrading](docs/UPGRADING.md) — 1.x → 2.0, every renamed constant, which names warn, what 2.1 removes, rollback
-- [Framework Setup](docs/framework-setup.md) — legacy names for Minitest, RSpec, Cucumber (canonical examples are in [SnapDiff — the canonical API](docs/snapdiff.md#quick-start))
+- [SnapDiff — the canonical API](docs/snapdiff.md) — setup, config, object map, custom reporters
+- [Framework Setup](docs/framework-setup.md) — Minitest, RSpec, Cucumber
 - [CI & Non-Rails Integration](docs/ci-integration.md) — GitHub Actions, reusable action, static sites, baseline updates
 - [Configuration Reference](docs/configuration.md) — all options explained
-- [Image Processing Drivers](docs/drivers.md) — VIPS, ChunkyPNG, perceptual threshold
+- [Image Processing](docs/drivers.md) — libvips, perceptual threshold, tolerance
 - [Screenshot Organization](docs/organization.md) — groups, sections, cropping, multi-browser
 - [Web UI & Custom Reporters](docs/reporters.md) — interactive report, custom reporters
 - [AI-Assisted Triage](docs/ai.md) — optional flaky/intentional/real_bug classification, pluggable backends

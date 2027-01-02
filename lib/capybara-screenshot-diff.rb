@@ -1,12 +1,8 @@
 # frozen_string_literal: true
 
 # Bundler.require entry point for `gem "capybara-screenshot-diff"` -- the v1
-# gem name, deleted in 2.1. The surviving name owns the logic (including the
-# minitest feature detection this door needs just as much).
-#
-# The marker goes BEFORE that require: snap_diff-capybara claims the process
-# as canonical, and a marker after it would be swallowed.
-require "snap_diff/deprecation"
-SnapDiff::Deprecation.legacy_entry_point!
-
+# gem name, which is still published and ships identical files to
+# `snap_diff-capybara`. The surviving name owns the logic (including the
+# minitest feature detection this door needs just as much), so this is a
+# one-line forwarder.
 require "snap_diff-capybara"

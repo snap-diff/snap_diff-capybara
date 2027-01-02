@@ -51,33 +51,18 @@ require "support/setup_capybara"
 
 require "snap_diff/integrations/minitest"
 
-# The 2.0-only test scaffolding -- suppressing the migration notice and the
-# removal warnings for the suites that exercise removed APIs on purpose --
-# lives with the tree those suites live in. test/legacy is deleted in 2.1, so
-# the canonical suite never reaches any of it.
-require "legacy/support" if File.exist?(File.expand_path("legacy/support.rb", __dir__))
-
-# v2 step 8: the suite exercises only canonical SnapDiff:: names, so any
-# legacy-shim deprecation warning during a test run is a bug in the
-# referencing test -- fail loud at the resolution site instead of letting
-# it scroll by on stderr. Tests that exercise the legacy surface on purpose
-# opt out per test: namespace_forwarding_test silences deprecations in its
-# own setup; the deprecation-machinery tests set `expected = true` around
-# the warnings they capture and assert on. A plain module flag (not a
-# thread-local) so warnings emitted from threads a test spawns are covered
-# too; tests run serially, so there is no cross-test race.
-module SnapDiffDeprecationGuard
-  singleton_class.attr_accessor :expected
-
-  def warn(message, ...)
-    if message.to_s.include?("[snap_diff deprecation]") && !SnapDiffDeprecationGuard.expected
-      raise "old-namespace constant resolved inside the test suite: #{message}"
-    end
-
-    super
-  end
-end
-Warning.extend(SnapDiffDeprecationGuard)
+# The deprecation machinery this file used to configure -- the migration
+# notice, the 2.1 removal warnings, and the `Warning` guard that raised on
+# any `[snap_diff deprecation]` line -- went with 2.1. There is no channel
+# left to suppress or to police: a legacy require now fails loudly by
+# itself, and the two static gates (core_tree_has_no_legacy_deps_test,
+# canonical_suite_has_no_legacy_refs_test) catch names that only appear in
+# text.
+#
+# The DriverCoverage banner/abort went the same way. It guarded against a
+# SILENT fallback to chunky_png when libvips was missing; with one backend a
+# missing libvips is a `require "vips"` LoadError at boot, not a quiet
+# downgrade.
 
 require "support/stub_test_methods"
 require "support/setup_capybara_drivers"

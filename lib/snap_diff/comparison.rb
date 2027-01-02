@@ -4,9 +4,11 @@ require "pathname"
 require "fileutils"
 
 require "snap_diff/comparison_result"
-require "snap_diff/drivers"
+# SnapDiff.reject_removed_options! lives there; required directly so this
+# unit keeps working when it is loaded ahead of the entry point.
+require "snap_diff/compat"
+require "snap_diff/drivers/vips_driver"
 require "snap_diff/image_preprocessor"
-require "snap_diff/removal"
 require "snap_diff/reporters/default"
 
 module SnapDiff
@@ -41,7 +43,7 @@ module SnapDiff
       end
     end
 
-    TOLERABLE_OPTIONS = [:tolerance, :color_distance_limit, :shift_distance_limit, :area_size_limit].freeze
+    TOLERABLE_OPTIONS = [:tolerance, :color_distance_limit, :area_size_limit].freeze
 
     # Everything that can make two pixel-different images compare equal.
     # The quick path skips driver analysis, so it is off-limits while any of
@@ -50,12 +52,10 @@ module SnapDiff
     QUICK_PATH_BLOCKING_OPTIONS = (TOLERABLE_OPTIONS + [:skip_area, :perceptual_threshold]).freeze
 
     # The documented libvips tolerance default: 0.1% of the pixels may
-    # differ (docs/configuration.md). It follows the backend that actually
-    # runs the comparison, which is why it is applied to the FINAL options
-    # in #initialize rather than to Config#default_options: `driver: :auto`
-    # resolves later, and a per-comparison `driver: :chunky_png` has to
-    # drop it. nil means nobody set one; `tolerance: 0` is how a caller asks
-    # for a pixel-perfect comparison.
+    # differ (docs/configuration.md). libvips is the only backend since 2.1,
+    # so it is applied to the FINAL options in #initialize for every
+    # comparison that arrives without one. nil means nobody set one;
+    # `tolerance: 0` is how a caller asks for a pixel-perfect comparison.
     VIPS_DEFAULT_TOLERANCE = 0.001
 
     # Every key anything downstream of here actually reads -- capture
@@ -66,6 +66,12 @@ module SnapDiff
     # Written out rather than derived from Config#default_options: that hash
     # is what the gem merges in, so deriving from it would make the check
     # agree with itself and validate nothing about the keys a USER adds.
+    #
+    # 2.1 RAISES on anything outside this list (2.0 warned): a typo such as
+    # `tolerence:` must not buy a green suite that compared nothing.
+    # `driver` stays here because :vips / :auto / nil are accepted and
+    # ignored; SnapDiff.reject_removed_options! runs first and raises for
+    # every other value.
     KNOWN_OPTIONS = %i[
       area_size_limit
       capybara_screenshot_options
@@ -76,7 +82,6 @@ module SnapDiff
       median_filter_window_size
       perceptual_threshold
       screenshot_format
-      shift_distance_limit
       skip_area
       stability_time_limit
       tolerance
@@ -91,24 +96,22 @@ module SnapDiff
       @image_path = Pathname.new(image_path)
       @base_image_path = Pathname.new(base_image_path)
 
-      ensure_files_exist!
-
-      @driver_options = options.freeze
+      # BEFORE ensure_files_exist!: an options error must be reported as an
+      # options error, even when the files are missing too.
+      SnapDiff.reject_removed_options!(options)
       # THE no-silent-no-op check (ADR-010). Every option hash in the gem
       # reaches this constructor, so a key nothing reads is caught here
       # whichever entry point produced it. Frozen-but-unvalidated is how a
       # misspelt `tolerence:` bought a green suite that compared nothing.
-      (options.keys - KNOWN_OPTIONS).each do |key|
-        Removal.warn_once(:"unknown_option_#{key}", Removal.unknown_option(key))
-      end
-      # The per-comparison half of the shift_distance_limit removal (the
-      # global half is Config#shift_distance_limit=). Presence is not enough:
-      # config.default_options carries the key on EVERY comparison, nil for
-      # everyone who never set it.
-      if options[:shift_distance_limit]
-        Removal.warn_once(:shift_distance_limit, Removal::SHIFT_DISTANCE_LIMIT_REMOVED)
-      end
-      @driver = Drivers.for(@driver_options)
+      reject_unknown_options!(options)
+
+      ensure_files_exist!
+
+      @driver_options = options.freeze
+      # One backend since 2.1, constructed rather than looked up: the driver
+      # is stateless, so nothing is gained by threading one instance through
+      # the options hash the way the registry used to.
+      @driver = Drivers::VipsDriver.new
       @driver_options = with_default_tolerance(@driver_options)
       # Values, not key presence: config.default_options carries every
       # threshold key on EVERY comparison, nil unless configured (a vips
@@ -179,14 +182,22 @@ module SnapDiff
     private
 
     # Resolved against the options as they arrive here -- config defaults
-    # and any per-comparison override already merged -- so the floor
-    # belongs to the backend about to run, and an explicitly supplied
+    # and any per-comparison override already merged. An explicitly supplied
     # tolerance (0 included) always wins.
     def with_default_tolerance(options)
       return options unless options[:tolerance].nil?
-      return options unless Drivers.resolve(options.fetch(:driver, :chunky_png)) == :vips
 
       options.merge(tolerance: VIPS_DEFAULT_TOLERANCE).freeze
+    end
+
+    def reject_unknown_options!(options)
+      unknown = options.keys - KNOWN_OPTIONS
+      return if unknown.empty?
+
+      raise ArgumentError,
+        "unknown screenshot option(s) #{unknown.map(&:inspect).join(", ")} -- 2.1 raises on " \
+        "unrecognised option keys instead of silently ignoring them. " \
+        "Known options: #{KNOWN_OPTIONS.map(&:inspect).join(", ")}. See docs/configuration.md."
     end
 
     def quick_path_eligible?

@@ -7,6 +7,9 @@ elsif ENV["SCREENSHOT_DRIVER"] == "vips"
   raise 'Required `ruby-vips` gem or `vips` library is missing. Ensure "ruby-vips" gem and "vips" library is installed.'
 end
 
+# No `if defined?(Vips)` guard and no driver-selection tests: 2.1 removed the
+# driver abstraction, so `ruby-vips` is a gemspec runtime dependency and
+# SnapDiff::Drivers::VipsDriver is the only backend there is.
 class ImageCompareTest < ActiveSupport::TestCase
   include DSLStub
 
@@ -26,8 +29,7 @@ class ImageCompareTest < ActiveSupport::TestCase
     assert_same_images("b-and-a.diff.png", comparison.reporter.annotated_image_path)
   end
 
-  test "#different? handles very long input filenames with vips driver" do
-    skip "VIPS not present. Skipping VIPS driver tests." unless defined?(Vips)
+  test "#different? handles very long input filenames" do
     filename = %w[this-0000000000000000000000000000000000000000000000000-path/is/extremely/
       long/and/if/the/directories/are/flattened/in/
       the_temporary_they_will_cause_the_filename_to_exceed_
@@ -76,13 +78,11 @@ end
 #
 # `make_comparison(:a, :c)` stands in for that scenario: `:a` plays the already-on-disk
 # baseline (as if checked out from VCS), `:c` plays the freshly captured screenshot. The two
-# fixtures are known to differ only within [11,3,48,20] (see ChunkyPNGDriverTest above).
+# fixtures are known to differ only within [11,3,48,20].
 class SkipAreaMasksVcsBaselineTest < ActiveSupport::TestCase
   include DSLStub
 
   test "#different? masks the VCS-checked-out baseline, not just the new screenshot" do
-    skip "VIPS not present. Skipping VIPS driver tests." unless defined?(Vips)
-
     full_image_region = Region.from_edge_coordinates(0, 0, 80, 80)
     comparison = make_comparison(:a, :c, destination: "skip_area_vcs_baseline", skip_area: [full_image_region])
 

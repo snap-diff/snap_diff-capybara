@@ -9,7 +9,7 @@ to adhere to the [Contributor Covenant](CODE_OF_CONDUCT.md) code of conduct.
 ### Prerequisites
 
 - **Ruby 3.2+** (the project tests against 3.2–4.0)
-- **libvips 8.9+** (optional, for the VIPS driver). Install with:
+- **libvips 8.9+** — required. It is the only image backend, and `ruby-vips` is a runtime dependency of the gem. Install the system library with:
   - macOS: `brew install vips`
   - Ubuntu: `sudo apt-get install libvips-dev`
 - **Chrome** (for integration tests with `selenium_chrome_headless` or `cuprite`)
@@ -25,8 +25,8 @@ This installs gem dependencies and prepares the development environment.
 ### Where the code lives
 
 - **`lib/snap_diff/` is the canonical implementation.** New code goes here, under the `SnapDiff::` namespace — that is the API [docs/snapdiff.md](docs/snapdiff.md) documents.
-- `lib/capybara/screenshot/diff/`, `lib/capybara_screenshot_diff/` and `lib/capybara-screenshot-diff.rb` are the **v1 compatibility trees**: thin forwarders to the canonical files. `lib/snap_diff/legacy_shims.rb`, `deprecation.rb` and `removal.rb` are the other half of that surface (the `const_missing` shims, warn-once machinery, 2.1 removal notices). Touch them only to keep the v1 contract — new behaviour never belongs there.
-- `test/legacy/` guards that v1 contract. Both it and the v1 trees are **deleted in 2.1**; the exact `git rm -r` is at the top of the `Rakefile`.
+- `lib/capybara/screenshot/diff.rb` and `lib/capybara_screenshot_diff{,/*}.rb` are the **v1 require paths**, kept as one-line alias entries that load the canonical files. `lib/snap_diff/compat.rb` is the **compatibility surface** (the eager `CapybaraScreenshotDiff` / `Capybara::Screenshot::Diff` aliases and the raising stubs for `driver` / `shift_distance_limit`); `test/unit/compat_surface_test.rb` pins it and `test/unit/removed_surface_test.rb` pins that the deleted trees stay deleted. Touch them only to keep that contract — new behaviour never belongs there.
+- `lib/capybara-screenshot-diff.rb` is the Bundler entry point for the published gem name (both names ship identical content), not part of the v1 tree.
 - `test/unit/`, `test/integration/` — unit tests and the browser-driven pipeline tests.
 - [docs/architecture.md](docs/architecture.md) maps every component to its file and explains the capture → compare → report flow.
 
@@ -50,9 +50,6 @@ COVERAGE=1 rake test
 
 # Run specific test file
 ruby -Ilib:test test/unit/image_compare_test.rb
-
-# Run with a specific screenshot driver
-SCREENSHOT_DRIVER=vips rake test
 
 # Run with a specific Capybara driver (integration tests)
 CAPYBARA_DRIVER=cuprite rake test:integration
@@ -168,9 +165,9 @@ The gem supports Ruby 3.2 through 4.0 (including JRuby). When adding features:
 
 ### Architecture patterns
 
-- **Value objects** — immutable data carriers (e.g., `Difference`, `Comparison`, `Region`)
-- **Strategy pattern** — interchangeable algorithms (e.g., `VipsDriver`/`ChunkyPNGDriver`)
-- **Layered comparison** — fast-then-slow strategy in `ImageCompare` (byte → pixel → region)
+- **Value objects** — immutable data carriers (e.g., `ComparisonResult`, `Comparison::Images`, `Region`)
+- **Layered comparison** — fast-then-slow strategy in `SnapDiff::Comparison` (byte → pixel → region)
+- **One image backend** — `SnapDiff::Drivers::VipsDriver`. 2.1 removed the driver abstraction; do not reintroduce a strategy layer around it
 - **Thread safety** — thread-local state for per-test data, mutex for shared state
 - **Test doubles** — use `TestDoubles::TestDriver` and `TestDoubles::TestPath` (see `test/support/test_doubles.rb`)
 
@@ -208,16 +205,8 @@ Include:
 
 - **Unit tests** go in `test/unit/` and test a single class in isolation. Use test doubles from `test/support/test_doubles.rb` rather than testing with real image files or browsers.
 - **Integration tests** go in `test/integration/` and exercise the full capture → compare → report pipeline with a real browser. These are slower and require Chrome.
-- **Driver contract tests** (`test/support/driver_contract_tests.rb`) verify that all image processing drivers meet the same interface. Add a contract test when adding a new driver method.
-- **Test environment isolation:** each unit test snapshots and restores `Capybara::Screenshot` and `Capybara::Screenshot::Diff` global state. Don't mutate globals outside of setup/teardown.
-
-## Adding a New Driver
-
-The driver abstraction is **removed in 2.1** — libvips becomes the only backend, so new drivers
-are not being accepted (see [docs/drivers.md](docs/drivers.md)). Changes to a bundled driver go in
-`lib/snap_diff/driver.rb` (the `SnapDiff::Driver` mixin with the shared defaults) and
-`lib/snap_diff/drivers/{vips,chunky_png}_driver.rb`; `test/support/driver_contract_tests.rb` pins
-the interface every bundled driver must keep.
+- **Driver contract tests** (`test/support/driver_contract_tests.rb`) pin the interface `Comparison`, `ImagePreprocessor`, `Screenshoter` and `AnnotationService` all call on `VipsDriver` — signatures, arity, and `load_images` slot order. It is no longer a *shared* contract (2.1 left one backend), but drift in any of those would break the callers silently. Extend it when you change a method the callers use.
+- **Test environment isolation:** each unit test snapshots and restores `SnapDiff.config` by instance variable. Don't mutate global config outside of setup/teardown.
 
 ## Adding a New Reporter
 
@@ -231,12 +220,9 @@ the interface every bundled driver must keep.
 1. Add the name to `SnapDiff::Config::SETTINGS` and set its default in `#initialize` in
    `lib/snap_diff/config.rb` — stored defaults are evaluated once at require time, never lazily
    (`test/unit/config_default_timing_test.rb` pins this)
-2. Map every setting in `SnapDiff::LegacyShims::CONFIG_MAPPING` in `lib/snap_diff/legacy_shims.rb`
-   — including one with no v1 history of its own (`record` is the precedent), since the keys must
-   equal `Config::SETTINGS` exactly. Pick the legacy holder it is exposed on; the mapping
-   generates that accessor. `test/legacy/legacy_config_accessors_test.rb` pins the invariant (and
-   is deleted with the v1 trees in 2.1)
-3. Document it in [docs/configuration.md](docs/configuration.md)
+   — the v1 holders' delegators are generated from `SETTINGS` in `lib/snap_diff/compat.rb`, so
+   nothing else has to list the new name
+2. Document it in [docs/configuration.md](docs/configuration.md)
 
 ## Docs That Must Stay in Sync
 
@@ -250,8 +236,7 @@ the interface every bundled driver must keep.
 To release a new version:
 
 1. Update the version number in [lib/snap_diff/version.rb](lib/snap_diff/version.rb) — the
-   only place it lives; the gemspec and the legacy
-   `lib/capybara/screenshot/diff/version.rb` both read it
+   only place it lives; the gemspec reads it from there
 2. Update [CHANGELOG.md](CHANGELOG.md) with the new version and date
 3. Go to [Actions → Release](https://github.com/snap-diff/snap_diff-capybara/actions/workflows/release.yml),
    click **Run workflow** and enter the version number. The workflow verifies the version

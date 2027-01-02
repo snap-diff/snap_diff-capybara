@@ -27,67 +27,58 @@ module SnapDiff
 end
 SnapDiff.assert_single_gem!
 
-# This lean entry must never load the umbrella "capybara_screenshot_diff"
-# -- snap_diff_test.rb's "bare require never loads the umbrella" guard
-# enforces it -- so nothing required below may reach back here. None of
-# these requires reaches into lib/capybara* at all, so the canonical entry
-# point is exactly what 2.1 keeps.
-#
 # "capybara/dsl" is needed directly (not just transitively) so
 # `Capybara.default_max_wait_time` in Config#default_options resolves even
 # when "snap_diff" is required standalone (SnapDiffTest's
 # "standalone-loadable in a fresh process" regression test).
-#
-# snap_diff/legacy_shims is deliberate and is the ONE line here that 2.1
-# drops: it carries the whole v1 surface (const_missing forwarders, the old
-# mattr_accessors, SnapDiff.start), so a process that only ever requires
-# "snap_diff" still resolves the old Capybara::Screenshot::Diff names --
-# with deprecation warnings -- exactly as it did when this file reached
-# through the capybara/screenshot/diff/* forwarders to get them.
 require "capybara/dsl"
 require "snap_diff/config"
 require "snap_diff/comparison"
 require "snap_diff/contributions"
-require "snap_diff/legacy_shims"
 require "snap_diff/version"
 # SnapDiff.session/.reset/.pending_screenshots_message are part of the
 # documented core surface (docs/snapdiff.md object map lists them with no
 # extra require), so the entry point owns them rather than leaving them to
 # whichever integration happens to be loaded.
 require "snap_diff/screenshot_assertion"
+# The permanent compatibility surface: the v1 name aliases and the raising
+# stubs for the settings 2.1 removed. Required HERE, from the one file every
+# entry point routes through, because an alias that only some entry points
+# define is worse than none -- see snap_diff/compat.rb for the evidence that
+# put it there.
+require "snap_diff/compat"
 
-# The canonical namespace for the gem. The old
-# +Capybara::Screenshot::Diff+ constants are same-object const_missing shims
-# (snap_diff/legacy_shims) that warn once per constant per process.
+# The namespace for the gem. 2.1 deleted the v1 implementation trees; what
+# survives of those names is alias-only (snap_diff/compat.rb).
 module SnapDiff
-  # Compare two images on disk with the configured defaults. Canonical home;
-  # +Capybara::Screenshot::Diff.compare+ forwards here.
+  # Compare two images on disk with the configured defaults.
   #
   # Note the argument order swap: callers pass baseline first (reading
   # "compare baseline against current"), Comparison takes current first.
   def self.compare(baseline_path, current_path, **options)
-    # BEFORE the merge, which is the last moment `driver:` still means "the
-    # caller asked for a backend" rather than "config.default_options
-    # carries the key for everyone".
-    Removal.warn_once(:driver_setting, Removal::DRIVER_REMOVED) if options.key?(:driver)
     Comparison.new(current_path, baseline_path, config.default_options.merge(options))
   end
 
-  # SnapDiff.start -- the v1-shaped two-holder config block -- is defined in
-  # snap_diff/legacy_shims (required above), because the holders it yields
-  # are the v1 surface and it cannot outlive them.
-
-  # Forward-looking configuration: yields the single consolidated
-  # {SnapDiff::Config} object instead of the two old holders. Same
-  # underlying storage as +start+ / the old mattr_accessors -- this is a
-  # different *shape* of the same settings, not a second source of truth.
+  # THE config entry point (ADR-008): yields the single consolidated
+  # {SnapDiff::Config} object. +SnapDiff.start+ yielded the two v1 config
+  # holders, so it could not outlive them -- 2.1 removed it rather than
+  # renaming it.
   #
   #   SnapDiff.configure do |config|
   #     config.window_size = [1280, 1024]
   #     config.tolerance = 0.0005
   #   end
+  #
+  # Yielded TWICE, and that second argument is not decoration. Since
+  # snap_diff/compat.rb aliases +Capybara::Screenshot::Diff+ to this module,
+  # the v1 two-holder form -- <tt>configure { |screenshot, diff| ... }</tt> --
+  # arrives here. With a one-argument yield it would bind +diff+ to nil and
+  # blow up a few lines later on nil; the two holders collapsed into this one
+  # object, so handing it over twice makes the old shape keep working. A
+  # one-parameter block ignores the extra argument, so the canonical form is
+  # unaffected.
   def self.configure
-    yield config
+    yield config, config
   end
 
   # SnapDiff.config itself is defined in snap_diff/config.rb (the storage
