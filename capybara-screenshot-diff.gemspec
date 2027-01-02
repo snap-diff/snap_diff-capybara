@@ -24,7 +24,7 @@ Gem::Specification.new do |spec|
   # Allow-list: everything a consumer needs at runtime plus the shipped docs.
   # Build/dev files (gems.rb, Rakefile, the gemspec itself, tests, CI) stay out.
   spec.files = `git ls-files -z`.split("\x0")
-    .grep(%r{\A(lib/|docs/|README\.md\z|LICENSE\.txt\z|CHANGELOG\.md\z)})
+    .grep(%r{\A(lib/|exe/|docs/|README\.md\z|LICENSE\.txt\z|CHANGELOG\.md\z)})
     # Contributor docs: they describe releasing this gem and running its own suite
     # via bin/dtest, which is not packaged. Nothing a consumer can act on.
     .grep_v(%r{\Adocs/(RELEASE_PREP|docker-testing)\.md\z})
@@ -33,8 +33,10 @@ Gem::Specification.new do |spec|
     # diagram-design skill, see .okf/gem/diagram-export.md.
     .grep_v(%r{\Adocs/images/.*\.html\z})
 
-  # No executables: the allow-list above never matches exe/, so bindir and
-  # executables would always be empty.
+  # `snap_diff doctor` is the one packaged executable; it only reads config
+  # and environment, never changes comparison or rendering behavior.
+  spec.bindir = "exe"
+  spec.executables = ["snap_diff"]
   spec.require_paths = ["lib"]
 
   spec.add_development_dependency "actionpack", ">= 7.1", "< 9"

@@ -49,33 +49,32 @@ class RecordModesTest < ActiveSupport::TestCase
   # a real mode either way, so the matcher has one thing to branch on -- but
   # the answer with nothing set is exactly what `fail_if_new` already said.
 
-  test "with nothing set, record mirrors fail_if_new -- :once off CI, :none on it" do
+  test "with nothing set, record is :once off CI and :none on CI" do
     SnapDiff.config.record = nil
 
-    SnapDiff.config.fail_if_new = false
-    assert_equal :once, SnapDiff.config.record
-
-    SnapDiff.config.fail_if_new = true
-    assert_equal :none, SnapDiff.config.record
+    with_ci(nil) { assert_equal :once, SnapDiff.config.record }
+    with_ci("true") { assert_equal :none, SnapDiff.config.record }
   end
 
   # THE PRECEDENCE GUARD. Both surfaces set and disagreeing: the mode wins.
-  test "an explicit record mode outranks fail_if_new in both directions" do
-    SnapDiff.config.fail_if_new = true
-    SnapDiff.config.record = :once
-    assert_equal :once, SnapDiff.config.record
+  test "an explicit record mode outranks the CI-derived default in both directions" do
+    with_ci("true") do
+      SnapDiff.config.record = :once
+      assert_equal :once, SnapDiff.config.record
+    end
 
-    SnapDiff.config.fail_if_new = false
-    SnapDiff.config.record = :none
-    assert_equal :none, SnapDiff.config.record
+    with_ci(nil) do
+      SnapDiff.config.record = :none
+      assert_equal :none, SnapDiff.config.record
+    end
   end
 
-  test "assigning nil hands the mode back to fail_if_new" do
-    SnapDiff.config.fail_if_new = true
-    SnapDiff.config.record = :once
-    SnapDiff.config.record = nil
-
-    assert_equal :none, SnapDiff.config.record
+  test "assigning nil hands the mode back to the default" do
+    with_ci("true") do
+      SnapDiff.config.record = :once
+      SnapDiff.config.record = nil
+      assert_equal :none, SnapDiff.config.record
+    end
   end
 
   # --- SNAP_DIFF_ACCEPT_SCREENSHOTS --------------------------------------
@@ -97,7 +96,6 @@ class RecordModesTest < ActiveSupport::TestCase
 
   test "SNAP_DIFF_ACCEPT_SCREENSHOTS only counts when truthy" do
     SnapDiff.config.record = nil
-    SnapDiff.config.fail_if_new = nil
 
     ["", "0", "false", "no"].each do |value|
       with_env("SNAP_DIFF_ACCEPT_SCREENSHOTS", value) do
@@ -107,14 +105,13 @@ class RecordModesTest < ActiveSupport::TestCase
     end
   end
 
-  test "SNAP_DIFF_ACCEPT_SCREENSHOTS outranks an explicit record mode and fail_if_new" do
+  test "SNAP_DIFF_ACCEPT_SCREENSHOTS outranks an explicit record mode" do
     with_env("SNAP_DIFF_ACCEPT_SCREENSHOTS", "1") do
       SnapDiff.config.record = :none
       assert_equal :all, SnapDiff.config.record
 
       SnapDiff.config.record = nil
-      SnapDiff.config.fail_if_new = true
-      assert_equal :all, SnapDiff.config.record
+      with_ci("true") { assert_equal :all, SnapDiff.config.record }
     end
   end
 
@@ -148,18 +145,19 @@ class RecordModesTest < ActiveSupport::TestCase
 
   # `record = :once` is the replacement for `fail_if_new = false`, so it has
   # to beat a `fail_if_new` that is on -- including the CI default.
-  test ":once allows a new screenshot even where fail_if_new would have raised" do
-    SnapDiff.config.fail_if_new = true
-    SnapDiff.config.record = :once
-    name = "c_#{Time.now.nsec}"
+  test ":once allows a new screenshot even where the CI default would have raised" do
+    with_ci("true") do
+      SnapDiff.config.record = :once
+      name = "c_#{Time.now.nsec}"
 
-    capture_io do
-      SnapDiff::Vcs.stub(:checkout_vcs, false) do
-        assert_equal :new, SnapDiff::ScreenshotMatcher.new(name).build_screenshot_assertion.status
+      capture_io do
+        SnapDiff::Vcs.stub(:checkout_vcs, false) do
+          assert_equal :new, SnapDiff::ScreenshotMatcher.new(name).build_screenshot_assertion.status
+        end
       end
-    end
 
-    assert_predicate SnapDiff::SnapManager.path_for(name).path, :exist?
+      assert_predicate SnapDiff::SnapManager.path_for(name).path, :exist?
+    end
   end
 
   test ":once compares against a committed baseline like it always did" do
@@ -176,8 +174,7 @@ class RecordModesTest < ActiveSupport::TestCase
 
   # --- :none ------------------------------------------------------------
 
-  test ":none fails on a missing baseline even with fail_if_new explicitly false" do
-    SnapDiff.config.fail_if_new = false
+  test ":none fails on a missing baseline off CI" do
     SnapDiff.config.record = :none
     name = "c_#{Time.now.nsec}"
 
@@ -366,8 +363,7 @@ class RecordModesTest < ActiveSupport::TestCase
     end
   end
 
-  test ":all never fails on a missing baseline, whatever fail_if_new says" do
-    SnapDiff.config.fail_if_new = true
+  test ":all never fails on a missing baseline" do
     SnapDiff.config.record = :all
     name = "c_#{Time.now.nsec}"
 
@@ -611,11 +607,11 @@ class RecordModesTest < ActiveSupport::TestCase
   # captures, so a byte match against the source fixture proves nothing
   # either way.
   def assert_captured(fixture, path, message)
-    assert_predicate SnapDiff::Comparison.new(path, fixture_image_path_from(fixture)), :quick_equal?, message
+    assert_predicate SnapDiff::Comparison.new(path, fixture_image_path_from(fixture), default_comparison_options), :quick_equal?, message
   end
 
   def assert_not_captured(fixture, path, message)
-    assert_not_predicate SnapDiff::Comparison.new(path, fixture_image_path_from(fixture)), :quick_equal?, message
+    assert_not_predicate SnapDiff::Comparison.new(path, fixture_image_path_from(fixture), default_comparison_options), :quick_equal?, message
   end
 
   # This class exercises record modes; `:all` deliberately refuses to run under

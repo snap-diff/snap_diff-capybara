@@ -31,7 +31,7 @@ Two rules make all of these safe:
 | `SnapDiff::Reporters::HTML` totals and failures | One reporter per process | Its own mutex around `record` and `finalize` |
 | Deprecation "warn once" memos | Per process | A mutex. Note "once per process" means once *per fork worker* — expect N copies under forking parallelism |
 | `SnapDiff::Vcs` repository-root memo | One hash per process | A mutex (`@git_roots_lock`) held across the lookup and the `git rev-parse` spawn, so concurrent callers share one spawn |
-| `SnapDiff::Drivers.registry` — driver name to driver class | One hash per process | None. Lazily filled in place by driver resolution (`registry[driver] ||= ...`) with no lock; resolve a driver before spawning threads or warm the registry up front |
+| `SnapDiff::Drivers.registry` — driver name to driver class | One hash per process | A mutex around the lazy lookup-and-registration (`Drivers.fetch_class`). Direct writes through the legacy `Drivers.loaded` registration point bypass it |
 | `SnapDiff::AI` backends and results, and `SnapDiff::Contributions` providers | One store per process | A mutex (`@mutex`) around every read, write and iteration |
 | Screenshot files: `<name>.png`, `<name>.base.png`, `<name>.attempt_NN.png`, `<name>.diff.png`, … | On disk, shared by every thread and every process | **None — the paths derive from the screenshot name alone** |
 

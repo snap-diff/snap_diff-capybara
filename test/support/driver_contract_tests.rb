@@ -198,7 +198,7 @@ module DriverContractTests
 
     test "[contract] raises ArgumentError when the new image is missing" do
       error = assert_raises(ArgumentError) do
-        SnapDiff::Comparison.new(TEST_IMAGES_DIR / "does_not_exist.png", TEST_IMAGES_DIR / "a.png")
+        SnapDiff::Comparison.new(TEST_IMAGES_DIR / "does_not_exist.png", TEST_IMAGES_DIR / "a.png", SnapDiff.config.default_options)
       end
       assert_match(/no new screenshot/, error.message)
     end

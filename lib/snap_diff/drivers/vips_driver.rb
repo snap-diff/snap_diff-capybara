@@ -10,6 +10,7 @@ end
 require "snap_diff/driver"
 require "snap_diff/drivers"
 require "snap_diff/comparison_result"
+require "snap_diff/region"
 # Defines SnapDiff::RED_RGBA, the highlight_mask default color.
 require "snap_diff/annotation_service"
 
@@ -55,7 +56,7 @@ module SnapDiff
         i.crop(*region.to_top_left_corner_coordinates)
       rescue Vips::Error => e
         warn(
-          "[capybara-screenshot-diff] Crop has been failed for " \
+          "[snap_diff] Crop has been failed for " \
             "{ region: #{region.to_top_left_corner_coordinates.inspect}, image: #{dimension(i).join("x")} }"
         )
         raise e

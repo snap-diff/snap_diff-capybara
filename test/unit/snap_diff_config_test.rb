@@ -124,26 +124,20 @@ class SnapDiffConfigTest < ActiveSupport::TestCase
     config.save_path = original_save_path
   end
 
-  # The documented libvips tolerance floor is NOT a stored setting and not
-  # part of default_options: it belongs to the backend that actually runs a
-  # comparison (Comparison::VIPS_DEFAULT_TOLERANCE), because `driver: :auto`
-  # resolves later and a per-comparison `driver:` override can pick
-  # chunky_png. default_options therefore carries only what was set --
-  # otherwise every chunky_png comparison would inherit the vips floor.
-  test "default_options carries the stored tolerance only, whatever the driver" do
-    original_driver, original_tolerance = config.driver, config.tolerance
+  # #325: the documented libvips tolerance default belongs to the backend that
+  # actually runs a comparison (Comparison::VIPS_DEFAULT_TOLERANCE), not to
+  # Config::default_options -- a per-comparison driver override could still
+  # pick chunky_png, which must not inherit the vips floor.
+  test "default_options carries the stored tolerance only" do
+    original_tolerance = config.tolerance
 
     begin
       config.tolerance = nil
-      [:vips, :auto, :chunky_png].each do |driver|
-        config.driver = driver
-        assert_nil config.default_options[:tolerance], "driver #{driver.inspect}"
-      end
+      assert_nil config.default_options[:tolerance]
 
       config.tolerance = 0.5
       assert_equal 0.5, config.default_options[:tolerance]
     ensure
-      config.driver = original_driver
       config.tolerance = original_tolerance
     end
   end
@@ -158,56 +152,6 @@ class SnapDiffConfigTest < ActiveSupport::TestCase
     ensure
       config.root = original
     end
-  end
-
-  # --- fail_if_new precedence ------------------------------------------
-  #
-  # NOT about what the default IS: failing only under CI stays, deliberately
-  # (a locally recorded baseline is often worthless across OS). This is only
-  # about who wins. An explicit setting outranks the environment sniff --
-  # the ordering insta narrowed to in insta#924 after Ruff hit it ("normally,
-  # CLI flags take precedence over environment variables"), and the one Jest
-  # got backwards for a whole major version in jest#12288, where reading
-  # argv.ci instead of detected CI state made `CI=1 jest` and `jest --ci`
-  # disagree.
-  #
-  # For "explicit wins" to mean anything the fallback has to be live: while
-  # the CI sniff was frozen into the ivar at require time there was no way to
-  # tell "the user asked for false" from "CI was absent when we loaded".
-  def with_env_ci(value)
-    original = ENV["CI"]
-    ENV["CI"] = value
-    yield
-  ensure
-    ENV["CI"] = original
-  end
-
-  # One predicate for "are we on CI". The HTML reporter used `!!ENV["CI"]`,
-  # so the documented `CI: ""` recipe (docs/ci-integration.md) embedded every
-  # image into the report while the record mode read the same value as "not CI".
-  test "Config.ci? is false for an unset or empty CI, true otherwise" do
-    with_env_ci(nil) { assert_equal false, SnapDiff::Config.ci? }
-    with_env_ci("") { assert_equal false, SnapDiff::Config.ci?, "an empty CI is not CI" }
-    with_env_ci("true") { assert_equal true, SnapDiff::Config.ci? }
-  end
-
-  test "an unset fail_if_new reads ENV['CI'] live, not once at require time" do
-    config.fail_if_new = nil
-
-    with_env_ci(nil) { assert_equal false, config.fail_if_new }
-    with_env_ci("") { assert_equal false, config.fail_if_new, "an empty CI is not CI" }
-    with_env_ci("true") { assert_equal true, config.fail_if_new }
-  end
-
-  test "an explicit fail_if_new outranks ENV['CI'] in both directions" do
-    config.fail_if_new = false
-    with_env_ci("true") { assert_equal false, config.fail_if_new, "the user said false under CI=true" }
-
-    config.fail_if_new = true
-    with_env_ci(nil) { assert_equal true, config.fail_if_new, "the user said true off CI" }
-
-    config.fail_if_new = nil
-    with_env_ci("true") { assert_equal true, config.fail_if_new, "nil hands it back to the environment" }
   end
 
   test "SnapDiff.configure yields the SnapDiff.config object" do

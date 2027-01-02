@@ -13,6 +13,7 @@ class SystemTestCase < ActiveSupport::TestCase
 
     SnapDiff.config.screenshot_enabled = true
     SnapDiff.config.enabled = true
+    LegacyTestSupport.select_env_driver if defined?(LegacyTestSupport)
 
     # TODO: Reset original settings to previous values
     @orig_root = SnapDiff.config.root
@@ -20,8 +21,6 @@ class SystemTestCase < ActiveSupport::TestCase
 
     @orig_save_path = SnapDiff.config.save_path
     SnapDiff.config.save_path = "./doc/screenshots"
-
-    SnapDiff.config.driver = ENV.fetch("SCREENSHOT_DRIVER", "chunky_png").to_sym
 
     # TODO: Makes configurations copying and restoring much easier
 
@@ -59,6 +58,11 @@ class SystemTestCase < ActiveSupport::TestCase
   end
 
   private
+
+  def vips_backend?
+    driver = SnapDiff.config.driver
+    driver == :vips || (driver == :auto && defined?(Vips))
+  end
 
   def rollback_comparison_runtime_files(screenshot_assert)
     comparison = screenshot_assert.is_a?(SnapDiff::ScreenshotAssertion) ? screenshot_assert.compare : screenshot_assert[2]

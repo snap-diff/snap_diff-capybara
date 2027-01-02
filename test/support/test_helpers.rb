@@ -39,6 +39,19 @@ module TestHelpers
 
   # Common test data generators
   module TestData
+    # The documented default selection (Config's default :auto on the 2.0
+    # line; the only backend on 2.1) without naming the 2.1-removed driver
+    # option. `.slice(:driver)` is empty once Config drops the setting.
+    def default_comparison_options
+      SnapDiff.config.default_options.slice(:driver)
+    end
+
+    def default_driver
+      SnapDiff::Comparison.new(
+        TEST_IMAGES_DIR / "a.png", TEST_IMAGES_DIR / "a.png", default_comparison_options
+      ).driver
+    end
+
     # Creates a test driver with the given options
     # @param is_vips [Boolean] Whether to create a VIPS driver (default: false)
     # @param images [Array, nil] Images to return from load_images (default: nil)

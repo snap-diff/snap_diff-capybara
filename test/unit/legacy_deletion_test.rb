@@ -4,6 +4,7 @@ require "test_helper"
 require "open3"
 require "tmpdir"
 require "fileutils"
+require "timeout"
 require "unit/support_load_probe_test" # single source of truth for the canonical entry-point tables
 
 # THE 2.1 DELETION, ACTUALLY RUN.
@@ -30,9 +31,12 @@ class LegacyDeletionTest < ActiveSupport::TestCase
   # The 2.1 `git rm`, verbatim from the Rakefile's header comment (minus
   # test/legacy, which this test does not load).
   DELETED = %w[
+    snap_diff/driver.rb
+    snap_diff/drivers.rb
+    snap_diff/drivers/chunky_png_driver.rb
+    snap_diff/utils.rb
     capybara
     capybara_screenshot_diff
-    capybara-screenshot-diff.rb
     capybara_screenshot_diff.rb
     snap_diff/legacy_shims.rb
     snap_diff/deprecation.rb
@@ -59,13 +63,65 @@ class LegacyDeletionTest < ActiveSupport::TestCase
       %(require "snap_diff/integrations/minitest" if defined?(::Minitest))],
     ["snap_diff-capybara.rb",
       %(require "capybara_screenshot_diff"),
-      %(require "snap_diff")],
+      %(require "snap_diff"\nrequire "snap_diff/dsl")],
+    # The capybara-screenshot-diff gem-name entry is a pure alias door: it
+    # survives 2.1 (the gem name is still published) minus the deprecation
+    # channel it used to mark.
+    ["capybara-screenshot-diff.rb", %(require "snap_diff/deprecation"), nil],
+    ["capybara-screenshot-diff.rb", %(SnapDiff::Deprecation.legacy_entry_point!), nil],
     # The ADR-010 canonical-entry marker: it exists only to keep the v1
     # migration notice off canonical users while this file still loads the
     # v1 umbrella. With the umbrella gone there is nothing to suppress, and
     # snap_diff/deprecation.rb is deleted above -- so both lines go.
     ["snap_diff-capybara.rb", %(require "snap_diff/deprecation"), nil],
-    ["snap_diff-capybara.rb", %(SnapDiff::Deprecation.canonical_entry_point!), nil]
+    ["snap_diff-capybara.rb", %(SnapDiff::Deprecation.canonical_entry_point!), nil],
+    # 2.1 removes the driver abstraction, chunky_png and the driver option.
+    # The vips driver keeps working as the only backend, so its internal
+    # mixin moves into the class and the driver: option starts raising.
+    ["snap_diff/dsl.rb", %(require "snap_diff/drivers"), nil],
+    ["snap_diff/comparison.rb", %(require "snap_diff/drivers"), %(require "snap_diff/drivers/vips_driver")],
+    ["snap_diff/comparison.rb", %(@driver_options = options.freeze),
+      %(raise ArgumentError, "driver: is removed in 2.1" if options.key?(:driver)\n      @driver_options = options.freeze)],
+    ["snap_diff/comparison.rb", %(@driver = Drivers.for(@driver_options)), %(@driver = Drivers::VipsDriver.new)],
+    ["snap_diff/comparison.rb", %(return options unless Drivers.resolve(options.fetch(:driver, :chunky_png)) == :vips), nil],
+    ["snap_diff/config.rb", %(driver: driver,), nil],
+    ["snap_diff/config.rb", %(shift_distance_limit: shift_distance_limit,), nil],
+    ["snap_diff/screenshoter.rb", %(@driver = SnapDiff::Drivers.for(comparison_options)),
+      %(raise ArgumentError, "driver: is removed in 2.1" if comparison_options.key?(:driver)\n      @driver = SnapDiff::Drivers::VipsDriver.new)],
+    ["snap_diff/screenshot_matcher.rb", %(Removal.warn_once(:driver_setting, Removal::DRIVER_REMOVED) if options.key?(:driver)),
+      %(raise ArgumentError, "driver: is removed in 2.1" if options.key?(:driver))],
+    ["snap_diff/screenshot_matcher.rb", %(driver_options[:driver] = SnapDiff::Drivers.for(driver_options[:driver])), nil],
+    ["snap_diff/drivers/vips_driver.rb", %(require "snap_diff/driver"), nil],
+    ["snap_diff/drivers/vips_driver.rb", %(require "snap_diff/drivers"), nil],
+    ["snap_diff/drivers/vips_driver.rb", %(      include SnapDiff::Driver),
+      %{      module InternalDriverMethods
+        PNG_EXTENSION = ".png"
+
+        def same_dimension?(comparison)
+          dimension(comparison.base_image) == dimension(comparison.new_image)
+        end
+
+        def height_for(image)
+          image.height
+        end
+
+        def width_for(image)
+          image.width
+        end
+
+        def image_area_size(image)
+          width_for(image) * height_for(image)
+        end
+
+        def dimension(image)
+          [width_for(image), height_for(image)]
+        end
+
+        def supports?(feature)
+          respond_to?(feature)
+        end
+      end
+      include InternalDriverMethods}]
   ].freeze
 
   ENTRY_POINTS = SupportLoadProbeTest::CANONICAL_ENTRY_POINTS
@@ -158,7 +214,147 @@ class LegacyDeletionTest < ActiveSupport::TestCase
     end
   end
 
+  # The gate above proves the gem LOADS after the documented `git rm`. This
+  # one proves the WHOLE canonical suite runs against that tree: a copy of
+  # lib/, test/ and the bundle config with the Rakefile's deletion applied,
+  # executed in a fresh process. Static scans catch names in test source;
+  # only this catches a canonical test that depends on behaviour the deletion
+  # removes (a file it loads, a constant it expects, a require path).
+  #
+  # Skips itself when already running inside such a tree, so the child suite
+  # does not recurse.
+  test "the canonical suite passes against the 2.1-deleted tree" do
+    skip "already running against the 2.1-deleted tree" if ENV["SNAP_DIFF_DELETED_TREE"]
+
+    in_deleted_project_tree do |tree|
+      out, status = run_canonical_suite(tree)
+
+      assert status.success?, <<~MSG
+        The canonical suite does not survive the 2.1 deletion the Rakefile
+        documents. `rake test:canonical` is supposed to be exactly what still
+        passes after it:
+
+        #{out}
+      MSG
+    end
+  end
+
   private
+
+  def in_deleted_project_tree
+    Dir.mktmpdir("snapdiff_suite") do |dir|
+      tree = File.realpath(dir)
+
+      Dir.children(PROJECT_ROOT).each do |entry|
+        next if %w[.git tmp coverage].include?(entry)
+
+        FileUtils.cp_r(PROJECT_ROOT.join(entry).to_s, File.join(tree, entry))
+      end
+      FileUtils.mkdir_p(File.join(tree, "tmp"))
+
+      (["test/legacy"] + DELETED.map { |path| "lib/#{path}" }).each do |relative|
+        target = File.join(tree, relative)
+        assert File.exist?(target), "2.1 deletion set names #{relative}, which does not exist"
+        FileUtils.rm_rf(target)
+      end
+
+      apply_edits(File.join(tree, "lib"))
+      restore_committed_screenshot_baselines(tree)
+      init_git(tree)
+
+      yield tree
+    end
+  end
+
+  def restore_committed_screenshot_baselines(tree)
+    prefix = "test/fixtures/app/doc/screenshots"
+    listed, = Open3.capture2("git", "-C", PROJECT_ROOT.to_s, "ls-files", prefix)
+    listed.each_line(chomp: true) do |relative|
+      next if relative.empty?
+
+      content, = Open3.capture2("git", "-C", PROJECT_ROOT.to_s, "show", "HEAD:#{relative}", binmode: true)
+      target = File.join(tree, relative)
+      FileUtils.mkdir_p(File.dirname(target))
+      File.binwrite(target, content)
+    end
+  end
+
+  def init_git(tree)
+    system("git", "-C", tree, "init", "-q", exception: true)
+    system("git", "-C", tree, "config", "user.name", "SnapDiff Tests", exception: true)
+    system("git", "-C", tree, "config", "user.email", "tests@snapdiff.invalid", exception: true)
+    system("git", "-C", tree, "config", "commit.gpgsign", "false", exception: true)
+    system("git", "-C", tree, "add", "-A", exception: true)
+    system("git", "-C", tree, "commit", "-qm", "2.1 deletion fixture", exception: true)
+  end
+
+  def run_canonical_suite(tree)
+    script = <<~RUBY
+      tree = ENV.fetch("SNAP_DIFF_DELETED_TREE_DIR")
+      tree_lib = File.join(tree, "lib")
+      $LOAD_PATH.unshift(tree_lib, File.join(tree, "test"))
+      Dir.chdir(tree)
+
+      files = Dir["test/unit/**/*_test.rb"] + Dir["test/integration/**/*_test.rb"]
+      files.reject! { |file| file.end_with?("test/unit/legacy_deletion_test.rb") }
+      files.sort.each { |file| require File.expand_path(file) }
+
+      strays = $LOADED_FEATURES.grep(%r{/lib/snap_diff(/|.rb\z)}).reject { |file| file.start_with?(tree_lib) }
+      unless strays.empty?
+        $stderr.puts "GATE: loaded from outside the deleted tree: \#{strays.join(", ")}"
+        exit! 1
+      end
+    RUBY
+
+    env = {
+      "BUNDLE_GEMFILE" => File.join(tree, "gems.rb"),
+      "SNAP_DIFF_DELETED_TREE" => "1",
+      "SNAP_DIFF_DELETED_TREE_DIR" => tree,
+      "COVERAGE" => nil
+    }
+    stdin, output, wait_thr = Open3.popen2e(
+      env, RbConfig.ruby, "-e", script, chdir: tree, pgroup: true
+    )
+    stdin.close
+    reader = Thread.new do
+      output.read
+    rescue IOError
+      ""
+    end
+    reader.report_on_exception = false
+
+    begin
+      Timeout.timeout(300) do
+        captured = reader.value
+        [captured, wait_thr.value]
+      end
+    rescue Timeout::Error
+      kill_process_group(wait_thr.pid)
+      wait_thr.join(10)
+      raise
+    ensure
+      output.close unless output.closed?
+    end
+  end
+
+  def kill_process_group(pid)
+    Process.kill("TERM", -pid)
+    wait_thr = Process.detach(pid)
+    wait_thr.join(2)
+    Process.kill("KILL", -pid)
+  rescue Errno::ESRCH, Errno::EPERM
+    nil
+  end
+
+  def apply_edits(lib_dir)
+    EDITS.each do |file, line, replacement|
+      target = Pathname.new(File.join(lib_dir, file))
+      source = target.read
+
+      assert_includes source, line, "2.1 edit for #{file} no longer matches the file"
+      target.write(source.sub(line + "\n", replacement ? replacement + "\n" : ""))
+    end
+  end
 
   # $LOADED_FEATURES holds resolved real paths, and Dir.mktmpdir hands back
   # the symlinked /var form on macOS -- so the gate's "outside the tree"
@@ -180,13 +376,7 @@ class LegacyDeletionTest < ActiveSupport::TestCase
         FileUtils.rm_rf(target)
       end
 
-      EDITS.each do |file, line, replacement|
-        target = Pathname.new(File.join(tree, file))
-        source = target.read
-
-        assert_includes source, line, "2.1 edit for #{file} no longer matches the file"
-        target.write(source.sub(line + "\n", replacement ? replacement + "\n" : ""))
-      end
+      apply_edits(tree)
 
       yield tree
     end

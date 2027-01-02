@@ -43,7 +43,7 @@ FAKE_BACKEND = ->(name:, base:, current:, meta:) {
 SnapDiff.config.root = ENV.fetch("SNAP_ROOT")
 SnapDiff.config.save_path = "screenshots"
 SnapDiff.config.screenshoter = FileCopyScreenshoter
-SnapDiff.config.fail_if_new = false
+SnapDiff.config.record = :once
 
 options = (ENV["SNAP_FAIL_ON"] == "1") ? {fail_on: %w[real_bug]} : {}
 SnapDiff::Reporting.register(SnapDiff::Reporters::AISimple.new(backend: FAKE_BACKEND, **options))

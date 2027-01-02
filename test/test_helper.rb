@@ -51,20 +51,11 @@ require "support/setup_capybara"
 
 require "snap_diff/integrations/minitest"
 
-# This suite IS the v1 surface, not a consumer of it: it configures through
-# `Capybara::Screenshot.*` below and exercises the legacy entry points on
-# purpose, so the once-per-process migration notice would fire on every run.
-# Mark it shown rather than silencing deprecations wholesale -- the
-# per-constant warnings must still reach the guard below and raise.
-SnapDiff::Deprecation.suppress_migration_notice!
-
-# Same reasoning for the OTHER half of the 2.1 story: this suite runs the
-# whole comparison matrix on chunky_png, sets shift_distance_limit, and reads
-# the driver registry on purpose -- it exercises those APIs rather than
-# depending on them. Suppressed here, asserted in a subprocess instead
-# (test/unit/removed_in_2_1_deprecation_test.rb), because "once per process"
-# cannot be measured inside one long-lived process anyway.
-SnapDiff::Removal.suppress!
+# The 2.0-only test scaffolding -- suppressing the migration notice and the
+# removal warnings for the suites that exercise removed APIs on purpose --
+# lives with the tree those suites live in. test/legacy is deleted in 2.1, so
+# the canonical suite never reaches any of it.
+require "legacy/support" if File.exist?(File.expand_path("legacy/support.rb", __dir__))
 
 # v2 step 8: the suite exercises only canonical SnapDiff:: names, so any
 # legacy-shim deprecation warning during a test run is a bug in the
@@ -91,19 +82,21 @@ Warning.extend(SnapDiffDeprecationGuard)
 require "support/stub_test_methods"
 require "support/setup_capybara_drivers"
 require "support/test_helpers"
-require "support/driver_coverage"
 
 SnapDiff.config.root = Rails.root
 SnapDiff.config.save_path = "./doc/screenshots"
 
-puts DriverCoverage.banner(SnapDiff::Drivers.available)
-
-missing_drivers = DriverCoverage.missing_for_ci(
-  SnapDiff::Drivers.available,
-  ci: ENV["CI"],
-  exclude: ENV["CI_EXPECTED_DRIVERS_EXCLUDE"]&.split(",")&.map(&:to_sym)
-)
-abort("[capybara-screenshot-diff] CI is missing expected driver(s): #{missing_drivers.join(", ")}") if missing_drivers.any?
+# libvips is the only backend 2.1 supports. On the 2.0 line it is optional so
+# the vips-gated tests skip themselves, but CI and `rake test:canonical` must
+# have it installed.
+begin
+  require "vips"
+rescue LoadError
+  # tested by the vips-gated tests skipping
+end
+if !defined?(Vips) && (!ENV["CI"].to_s.empty? || ENV["SNAP_DIFF_REQUIRE_VIPS"] == "1")
+  abort("[snap_diff] libvips is required for CI and `rake test:canonical`: install system libvips and the ruby-vips gem")
+end
 
 class ActiveSupport::TestCase
   include TestHelpers::Assertions
@@ -126,7 +119,7 @@ class ActiveSupport::TestCase
     @_orig_cwd = Dir.pwd
     @_orig_capybara_app = Capybara.app
 
-    SnapDiff.config.fail_if_new = false
+    SnapDiff.config.record = :once
     SnapDiff.config.blur_active_element = false
     SnapDiff.config.hide_caret = false
     SnapDiff.config.disable_animations = false
@@ -164,7 +157,7 @@ class ActiveSupport::TestCase
 
   def assert_same_images(expected_image_name, image_path)
     expected_image_path = file_fixture("comparisons/#{expected_image_name}")
-    assert_predicate(SnapDiff::Comparison.new(image_path, expected_image_path), :quick_equal?)
+    assert_predicate(SnapDiff::Comparison.new(image_path, expected_image_path, default_comparison_options), :quick_equal?)
   end
 
   def assert_stored_screenshot(filename)

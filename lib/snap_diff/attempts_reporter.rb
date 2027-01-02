@@ -22,7 +22,9 @@ module SnapDiff
     # the attempt pairs it showed up in. `pairs == total` means it changed
     # EVERY time -- an animation, and `skip_area` is the fix. Fewer means the
     # page was still rendering there, and masking would hide a real change.
-    Area = Struct.new(:region, :pairs)
+    # `dimensions` is the canvas its coordinates were measured on: two
+    # captures of different sizes share no coordinate space.
+    Area = Struct.new(:region, :pairs, :dimensions)
 
     def initialize(snapshot, comparison_options, stability_options = {})
       @snapshot = snapshot
@@ -35,12 +37,13 @@ module SnapDiff
       # reader wants oldest-first regardless of what the glob hands back.
       attempts_screenshot_paths = @snapshot.find_attempts_paths.sort
 
-      areas, dimensions = annotate_attempts(attempts_screenshot_paths)
+      areas, notes, skipped_pairs = annotate_attempts(attempts_screenshot_paths)
 
       [
         "Could not get stable screenshot for '#{@snapshot.full_name}' within #{@wait}s " \
           "(#{attempts_screenshot_paths.size} attempts).",
-        *diagnosis_lines(areas, dimensions),
+        *diagnosis_lines(areas, skipped_pairs),
+        *notes,
         *attempts_screenshot_paths
       ].join("\n")
     end
@@ -54,38 +57,73 @@ module SnapDiff
     # Annotates each attempt with its diff against the next one -- and keeps
     # the regions, which is the whole point of #271.
     #
-    # @return [Array(Array<Area>, Array(Integer, Integer))] the clustered
-    #   changed areas and the [width, height] of the attempts.
+    # @return [Array(Array<Area>, Array<String>, Integer)] the clustered
+    #   changed areas, the notes pairs that could not be measured add to the
+    #   report, and how many pairs could not be measured.
     def annotate_attempts(attempts_screenshot_paths)
-      regions = []
-      dimensions = nil
+      measured = []
+      notes = []
+      skipped_pairs = 0
       previous_file = nil
 
       attempts_screenshot_paths.reverse_each do |file_name|
-        if previous_file && File.exist?(previous_file)
-          attempts_comparison = build_comparison_for(file_name, previous_file)
+        if previous_file
+          if File.exist?(previous_file)
+            attempts_comparison = build_comparison_for(file_name, previous_file)
 
-          if attempts_comparison.different?
-            FileUtils.mv(attempts_comparison.reporter.annotated_base_image_path, previous_file, force: true)
-            region = attempts_comparison.difference.region
-            regions << region if region
-            dimensions ||= dimensions_of(attempts_comparison)
+            if attempts_comparison.different?
+              if attempts_comparison.dimensions_changed?
+                notes << dimension_change_line(attempts_comparison, previous_file, file_name)
+                skipped_pairs += 1
+              elsif attempts_comparison.difference.failed_by
+                notes << failed_comparison_line(attempts_comparison, previous_file, file_name)
+                skipped_pairs += 1
+              else
+                move_annotated_base_image(attempts_comparison, previous_file)
+                region = attempts_comparison.difference.region
+                measured << [region, dimensions_of(attempts_comparison)] if region
+              end
+            else
+              warn "[snap_diff] Some attempts was stable, but mistakenly marked as not: " \
+                     "#{previous_file} and #{file_name} are equal"
+            end
+
+            FileUtils.rm(attempts_comparison.reporter.annotated_image_path, force: true)
           else
-            warn "[capybara-screenshot-diff] Some attempts was stable, but mistakenly marked as not: " \
-                   "#{previous_file} and #{file_name} are equal"
+            notes << "  Skipped a pair: #{File.basename(previous_file)} is missing"
+            skipped_pairs += 1
           end
-
-          FileUtils.rm(attempts_comparison.reporter.annotated_image_path, force: true)
         end
 
         previous_file = file_name
       end
 
-      # Worst offender first: the area that changed in the most pairs is the
-      # one to act on, and a stable order keeps the message diffable.
-      areas = cluster(regions).sort_by { |area| [-area.pairs, -area.region.size] }
+      [cluster_by_canvas(measured), notes, skipped_pairs]
+    end
 
-      [areas, dimensions]
+    # Worst offender first: the area that changed in the most pairs is the
+    # one to act on, and a stable order keeps the message diffable. Clustered
+    # per canvas: coordinates taken from an 80x80 capture say nothing about
+    # where they sit on a 100x100 one, and a share of the wrong image is worse
+    # than no area line at all.
+    def cluster_by_canvas(measured)
+      measured
+        .group_by { |_region, dimensions| dimensions }
+        .flat_map do |dimensions, pairs|
+          cluster(pairs.map(&:first)).each { |area| area.dimensions = dimensions }
+        end
+        .sort_by { |area| [-area.pairs, -area.region.size] }
+    end
+
+    # Images of different sizes are never annotated (Reporters::Default
+    # returns before annotate_and_save_images), so the annotated baseline
+    # this move consumes may not exist; neither does it for a comparison that
+    # failed on a vanished capture. Move it only when it is there -- a move
+    # that raises would replace the real diagnostic with an error about the
+    # report itself.
+    def move_annotated_base_image(comparison, previous_file)
+      annotated_base_image_path = comparison.reporter.annotated_base_image_path
+      FileUtils.mv(annotated_base_image_path, previous_file, force: true) if File.exist?(annotated_base_image_path)
     end
 
     def dimensions_of(comparison)
@@ -126,24 +164,50 @@ module SnapDiff
       )
     end
 
-    def diagnosis_lines(areas, dimensions)
-      return [] if areas.empty? || dimensions.nil?
+    def diagnosis_lines(areas, skipped_pairs)
+      return [] if areas.empty?
 
-      total_pairs = areas.sum(&:pairs)
+      total_pairs = areas.sum(&:pairs) + skipped_pairs
+      lines = [
+        "  The page kept changing in #{count(areas.size, "area")}, over #{count(total_pairs, "attempt pair")}:",
+        *areas.map { |area| "    #{area_line(area, total_pairs)}" }
+      ]
       # An area that changed in EVERY pair is animating. One that did not is
-      # the page still rendering -- masking it would hide a real change.
+      # the page still rendering -- masking it would hide a real change. Both
+      # verdicts assume every pair could have shown the area; a pair that was
+      # never measured (a resize, a vanished capture) could not, and masking
+      # would not settle it either. Keep the measurements, withhold the advice.
+      return lines if skipped_pairs.positive?
+
       animating, settling = areas.partition { |area| area.pairs == total_pairs }
 
       [
-        "  The page kept changing in #{count(areas.size, "area")}, over #{count(total_pairs, "attempt pair")}:",
-        *areas.map { |area| "    #{area_line(area, total_pairs, dimensions)}" },
+        *lines,
         *animating_lines(animating),
         *settling_lines(settling, animating)
       ]
     end
 
-    def area_line(area, total_pairs, dimensions)
-      width, height = dimensions
+    # A pair that changed dimensions is not one page that would not settle: the
+    # two captures are of different-sized pages, so there is no region to mask
+    # and nothing to annotate. Name the pair and the sizes, in the "WxH => WxH"
+    # Reporters::Default uses.
+    def dimension_change_line(comparison, previous_file, file_name)
+      "  Dimensions have changed between attempts: #{comparison.reporter.dimension_change} " \
+        "(#{File.basename(previous_file)} => #{File.basename(file_name)})"
+    end
+
+    # A comparison that failed without measuring a region -- a capture that
+    # vanished before it was read -- still knows which input is gone. Its own
+    # reporter says so; without that line the message would list attempt
+    # paths with no explanation.
+    def failed_comparison_line(comparison, previous_file, file_name)
+      "  #{comparison.error_message.to_s.lines.first.to_s.chomp} " \
+        "(#{File.basename(previous_file)} => #{File.basename(file_name)})"
+    end
+
+    def area_line(area, total_pairs)
+      width, height = area.dimensions
       share = area.region.size.to_f / (width * height)
 
       "#{area.region.to_edge_coordinates.to_json} (left,top,right,bottom edges) " \

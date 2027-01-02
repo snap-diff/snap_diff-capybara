@@ -76,6 +76,56 @@ class VcsTest < ActiveSupport::TestCase
     assert_equal screenshot_path.size, base_screenshot_path.size
   end
 
+  test "#checkout_vcs raises when git lfs smudge fails instead of reporting a checkout" do
+    screenshot_path = file_fixture("images/a.png")
+    base_screenshot_path = Pathname.new(@base_screenshot.path)
+    existing = base_screenshot_path.binread
+    outputs = []
+
+    failing_smudge = ->(*_args, **opts) do
+      out = opts.fetch(:out)
+      File.write(out, "partial-#{outputs.size}")
+      outputs << out
+      outputs.size == 1
+    end
+
+    SnapDiff.config.stub(:use_lfs, true) do
+      SnapDiff::Vcs.stub(:system, failing_smudge) do
+        error = assert_raises(SnapDiff::Error) do
+          SnapDiff::Vcs.checkout_vcs(@tmp_dir, screenshot_path, base_screenshot_path)
+        end
+
+        assert_match(/git lfs smudge/, error.message)
+        assert_match(/a\.png/, error.message)
+      end
+    end
+
+    assert_equal 2, outputs.size
+    assert_equal 2, outputs.uniq.size, "show and smudge must use separate temp files"
+    outputs.each { |path| refute_path_exists path, "partial output must be cleaned up: #{path}" }
+    assert_equal existing, base_screenshot_path.binread, "a failed smudge must not remove an existing baseline"
+  end
+
+  test "#checkout_vcs removes a stale checkout file when git show fails under LFS" do
+    screenshot_path = file_fixture("images/a.png")
+    base_screenshot_path = Pathname.new(@base_screenshot.path)
+    base_screenshot_path.binwrite("stale baseline from an interrupted run")
+
+    failing_show = ->(*_args, **opts) do
+      File.write(opts.fetch(:out), "")
+      false
+    end
+
+    SnapDiff.config.stub(:use_lfs, true) do
+      SnapDiff::Vcs.stub(:system, failing_show) do
+        refute SnapDiff::Vcs.checkout_vcs(@tmp_dir, screenshot_path, base_screenshot_path)
+      end
+    end
+
+    refute_path_exists base_screenshot_path, "a failed checkout must not leave a stale baseline behind"
+    assert_empty Dir.glob("#{base_screenshot_path}.{show,smudge}-*")
+  end
+
   def with_env(vars)
     previous = vars.keys.to_h { |k| [k, ENV[k]] }
     vars.each { |k, v| ENV[k] = v }

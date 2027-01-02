@@ -43,15 +43,12 @@ class ParallelReportMergeTest < ActiveSupport::TestCase
   # (issue #269) -- or the merged run is wrong in exactly the case this whole
   # file is about.
   test "records and counts from forked workers reach the parent" do
-    fork_worker { SnapDiff::Reporting.notify([build_failing_assertion("worker_a")]) }
-    fork_worker do
-      # Compared, new and re-recorded captures ride the same fragment
-      # (#274 + #269): written by the same worker, merged by the same
-      # parent, and none may cost the others.
-      SnapDiff::Reporting.notify([
+    fork_notify { [build_failing_assertion("worker_a")] }
+    fork_notify do
+      [
         build_failing_assertion("worker_b"), build_passing_assertion("worker_b_ok"),
         build_uncompared_assertion("worker_b_new"), build_rerecorded_assertion("worker_b_accepted")
-      ])
+      ]
     end
 
     # The bug, restated as an assertion: the parent holds nothing of its own.
@@ -102,7 +99,7 @@ class ParallelReportMergeTest < ActiveSupport::TestCase
   end
 
   test "a re-recorded screenshot captured in a worker reaches the parent" do
-    fork_worker { SnapDiff::Reporting.notify([build_rerecorded_assertion("accepted")]) }
+    fork_notify { [build_rerecorded_assertion("accepted")] }
 
     SnapDiff::Reporting.merge_parallel_fragments!
 
@@ -116,7 +113,7 @@ class ParallelReportMergeTest < ActiveSupport::TestCase
   # The summary line counts names, merged across workers; the report must
   # list the same number.
   test "a new screenshot two workers both captured is listed once" do
-    2.times { fork_worker { SnapDiff::Reporting.notify([build_uncompared_assertion("signup", path: "/app/signup.png")]) } }
+    2.times { fork_notify { [build_uncompared_assertion("signup", path: "/app/signup.png")] } }
 
     SnapDiff::Reporting.merge_parallel_fragments!
     @reporter.finalize
@@ -176,7 +173,7 @@ class ParallelReportMergeTest < ActiveSupport::TestCase
   end
 
   test "the parent removes the fragments it merged" do
-    fork_worker { SnapDiff::Reporting.notify([build_failing_assertion("cleaned")]) }
+    fork_notify { [build_failing_assertion("cleaned")] }
 
     assert_predicate Pathname.new(SnapDiff::Reporting.parallel_fragments_dir), :exist?
 
@@ -189,7 +186,7 @@ class ParallelReportMergeTest < ActiveSupport::TestCase
   # written to a `.tmp` name and renamed into place, so a partial file never
   # carries the name the merge globs for.
   test "a fragment left half-written by a dead worker is ignored" do
-    fork_worker { SnapDiff::Reporting.notify([build_failing_assertion("survivor")]) }
+    fork_notify { [build_failing_assertion("survivor")] }
 
     dir = SnapDiff::Reporting.parallel_fragments_dir
     File.write(File.join(dir, "99999.json.tmp"), '{"counts":{"passed')
@@ -205,7 +202,7 @@ class ParallelReportMergeTest < ActiveSupport::TestCase
   # counts and gets its "new" count from the merged rows.
   test "a fragment carries the status counts and the listed rows, and merging sums them" do
     2.times do |i|
-      fork_worker { SnapDiff::Reporting.notify([build_failing_assertion("changed_#{i}"), build_passing_assertion("ok_#{i}")]) }
+      fork_notify { [build_failing_assertion("changed_#{i}"), build_passing_assertion("ok_#{i}")] }
     end
 
     payloads = Dir[File.join(SnapDiff::Reporting.parallel_fragments_dir, "*.json")].map { |file| JSON.parse(File.read(file)) }
@@ -220,8 +217,8 @@ class ParallelReportMergeTest < ActiveSupport::TestCase
   # Both uncompared statuses in one run, from different workers: neither may
   # swallow the other's count or its row.
   test "a new and a re-recorded screenshot from different workers keep their own counts and rows" do
-    fork_worker { SnapDiff::Reporting.notify([build_uncompared_assertion("fresh", path: "/app/fresh.png")]) }
-    fork_worker { SnapDiff::Reporting.notify([build_rerecorded_assertion("accepted")]) }
+    fork_notify { [build_uncompared_assertion("fresh", path: "/app/fresh.png")] }
+    fork_notify { [build_rerecorded_assertion("accepted")] }
 
     SnapDiff::Reporting.merge_parallel_fragments!
 
@@ -236,7 +233,7 @@ class ParallelReportMergeTest < ActiveSupport::TestCase
   # guessed at.
   test "an outcome with an unknown status fails the merge loudly" do
     dir = SnapDiff::Reporting.parallel_fragments_dir
-    fork_worker { SnapDiff::Reporting.notify([build_failing_assertion("current")]) }
+    fork_notify { [build_failing_assertion("current")] }
     File.write(File.join(dir, "99997.json"), JSON.generate({
       "outcomes" => [{"name" => "signup", "path" => nil, "status" => "bogus"}]
     }))
@@ -269,7 +266,7 @@ class ParallelReportMergeTest < ActiveSupport::TestCase
     assert SnapDiff::Reporting.install_parallel_hooks!
     assert_empty Dir[File.join(dir, "*.json")], "installing the hooks starts the run with an empty directory"
 
-    fork_worker { SnapDiff::Reporting.notify([build_failing_assertion("this_run")]) }
+    fork_notify { [build_failing_assertion("this_run")] }
     SnapDiff::Reporting.merge_parallel_fragments!
 
     assert_equal [1, 1], [SnapDiff::Reporting.verified, SnapDiff::Reporting.changed]
@@ -312,7 +309,7 @@ class ParallelReportMergeTest < ActiveSupport::TestCase
   # Merging there would delete the other workers' fragments before the
   # parent ever sees them.
   test "a worker that finalizes does not consume the parent's fragments" do
-    fork_worker { SnapDiff::Reporting.notify([build_failing_assertion("kept")]) }
+    fork_notify { [build_failing_assertion("kept")] }
 
     pid = fork do
       SnapDiff::Reporting.merge_parallel_fragments!
@@ -358,6 +355,14 @@ class ParallelReportMergeTest < ActiveSupport::TestCase
   # threads, which record in the process that finalizes and are covered by
   # "merging is a no-op when no worker ever forked" above. Skipping is the
   # honest report: the behaviour is inapplicable, not untested.
+  # Builds comparison-backed assertions in the PARENT before forking. The
+  # child then only records them: creating a libvips operation in a forked
+  # child can hang (libvips' worker threads do not survive fork).
+  def fork_notify
+    assertions = Array(yield)
+    fork_worker { SnapDiff::Reporting.notify(assertions) }
+  end
+
   def fork_worker(&block)
     skip "Rails' fork-parallel mode needs Kernel#fork, which #{RUBY_ENGINE} does not implement" unless Process.respond_to?(:fork)
 

@@ -20,6 +20,12 @@ kept as history. This entry is the one to read if you are coming from **1.15.1**
 
 ### Added
 
+- **`snap_diff doctor` setup diagnostics.** A read-only command that checks the Ruby
+  version, image backend (libvips/ruby-vips or chunky_png), git availability and
+  repository state, screenshot save path, configuration, and whether baselines exist
+  for the current configuration — with an actionable fix for each problem. Exit code
+  is `0` with no failures, `1` when a blocking check fails. See `docs/doctor.md`.
+
 - **`SNAP_DIFF_ACCEPT_SCREENSHOTS=1` re-records changed baselines for one run.** The variable
   selects `record = :all` for the run that sees it, outranking `record =` and `fail_if_new`; a
   `record:` on the screenshot still outranks it. `1` and `true` turn it on; any other value is the

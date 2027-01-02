@@ -3,10 +3,23 @@
 require "system_test_case"
 
 class BrowserScreenshotTest < SystemTestCase
+  def self.pristine_index_baseline
+    @pristine_index_baseline ||= begin
+      path = File.expand_path(
+        "../fixtures/app/doc/screenshots/#{SnapDiff::Os.name}/#{Capybara.javascript_driver}/index.png", __dir__
+      )
+      raise "Missing committed index baseline for browser screenshot tests: #{path}" unless File.file?(path)
+
+      File.binread(path)
+    end
+  end
+
   setup do
+    File.binwrite(SnapDiff::SnapManager.path_for("index").path, self.class.pristine_index_baseline)
+
     SnapDiff.config.blur_active_element = true
     @original_tolerance = SnapDiff.config.tolerance
-    SnapDiff.config.tolerance = (SnapDiff.config.driver == :vips) ? 0.035 : 0.13
+    SnapDiff.config.tolerance = vips_backend? ? 0.035 : 0.13
   end
 
   teardown do
@@ -39,8 +52,10 @@ class BrowserScreenshotTest < SystemTestCase
     visit "/"
 
     fill_in "First Field:", with: "Some changes in the field"
+    find_field("First Field:", with: "Some changes in the field")
 
-    assert_matches_screenshot("index", tolerance: nil)
+    assert_matches_screenshot("index", tolerance: 0)
+
     assert_screenshot_error_for("index")
   end
 
@@ -332,7 +347,12 @@ class BrowserScreenshotTest < SystemTestCase
   def assert_screenshot_error_for(screenshot_name)
     assertions = SnapDiff.session.failed_assertions
 
-    assert_equal 1, assertions&.length, "expecting to have just one difference"
+    if assertions&.length != 1
+      details = SnapDiff.session.assertions.map { |a|
+        [a.name, a.status, a.record_mode, a.validated?, a.compare&.difference&.different?]
+      }
+      flunk "expecting to have just one difference; assertions=#{details.inspect}"
+    end
     assert_equal screenshot_name, assertions[0].name, "#{screenshot_name} screenshot should have difference for changed page"
 
     rollback_comparison_runtime_files(assertions[0]) unless persist_comparisons?

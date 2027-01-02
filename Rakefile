@@ -14,12 +14,17 @@ task default: :test
 # stay green; in 2.1 they are deleted by the same commit that deletes what
 # they test:
 #
-#   git rm -r lib/capybara* lib/capybara_screenshot_diff.rb \
+#   git rm -r lib/capybara lib/capybara_screenshot_diff \
+#             lib/capybara_screenshot_diff.rb \
 #             lib/snap_diff/legacy_shims.rb lib/snap_diff/deprecation.rb \
 #             test/legacy
 #
+# `lib/capybara-screenshot-diff.rb` is NOT deleted: it is the Bundler entry
+# for that published gem name and stays, repointed at snap_diff-capybara
+# (the deletion edits it the same way it edits snap_diff-capybara.rb).
 # A directory rather than a list in this file: there is nothing to keep in
-# sync, and the deletion is one `git rm -r`.
+# sync, and the deletion is one `git rm -r`. The canonical gate simulates it
+# for real in test/unit/legacy_deletion_test.rb.
 #
 # `rake test`           -- everything, today's gate.
 # `rake test:canonical` -- exactly what must still pass once test/legacy and
@@ -39,6 +44,14 @@ Rake::TestTask.new("test:canonical") do |t|
   t.libs << "test"
   t.libs << "lib"
   t.test_files = FileList["test/**/*_test.rb"].exclude(LEGACY_SURFACE_TESTS)
+end
+# The canonical gate is the 2.1 suite, and 2.1 requires libvips. `rake test`
+# still runs the optional-backend 2.0 suite, where skips are expected without
+# libvips; `test:canonical` must not quietly go green with those coverage
+# skips.
+task "test:canonical" => "test:canonical:require_vips"
+task "test:canonical:require_vips" do
+  ENV["SNAP_DIFF_REQUIRE_VIPS"] = "1"
 end
 
 Rake::TestTask.new("test:unit") do |t|
@@ -80,16 +93,12 @@ task "clobber" do
   FileUtils.rm_rf(Dir["./tmp/*"])
 end
 
-task "test:benchmark" do
-  require_relative "scripts/benchmark/find_region_benchmark"
-  benchmark = Capybara::Screenshot::Diff::Drivers::FindRegionBenchmark.new
-
-  puts "For Medium Screen Size: 800x600"
-  benchmark.for_medium_size_screens
-
-  puts ""
-  puts "*" * 100
-
-  puts "For Small Screen Size: 80x60"
-  benchmark.for_small_images
+desc "Benchmark screenshot capture/save, baseline lookup, image comparison and report generation"
+task "test:benchmark", [:mode] do |_task, args|
+  # `rake test:benchmark` runs the default (fast) suite; `rake
+  # 'test:benchmark[deep]'` adds iterations and the slower scenarios. Any
+  # other argument is a flag for the script, which prints its usage on error.
+  mode = args[:mode].to_s
+  flags = mode.empty? ? [] : ["--#{mode}"]
+  ruby "scripts/benchmark/run.rb", *flags
 end

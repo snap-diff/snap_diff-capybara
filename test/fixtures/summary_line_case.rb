@@ -50,7 +50,7 @@ end
 SnapDiff.config.root = ENV.fetch("SNAP_ROOT")
 SnapDiff.config.save_path = "screenshots"
 SnapDiff.config.screenshoter = FileCopyScreenshoter
-SnapDiff.config.fail_if_new = false
+SnapDiff.config.record = :once
 SnapDiff.config.record = ENV["SNAP_RECORD"].to_sym if ENV["SNAP_RECORD"]
 
 class SummaryLineCase < Minitest::Test

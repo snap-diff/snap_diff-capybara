@@ -36,6 +36,7 @@ class ReporterInterplayTest < ActiveSupport::TestCase
   end
 
   setup do
+    @original_ci = ENV.delete("CI")
     @spy = SpyReporter.new
     SnapDiff::Reporting.mutex.synchronize do
       @original_reporters = SnapDiff::Reporting.reporters.dup
@@ -49,6 +50,7 @@ class ReporterInterplayTest < ActiveSupport::TestCase
       SnapDiff::Reporting.reporters.clear
       SnapDiff::Reporting.reporters.concat(@original_reporters)
     end
+    ENV["CI"] = @original_ci if @original_ci
   end
 
   test "a delayed assertion reaches registered reporters through the real reset path" do
@@ -100,19 +102,20 @@ class ReporterInterplayTest < ActiveSupport::TestCase
     end
   end
 
-  # A comparison nobody ran has no verdict yet. With fail_on_difference
-  # off, teardown never validates, so the tally has to force the comparison
-  # itself or it reports a differing screenshot as verified and matching.
+  # A comparison nobody ran has no verdict yet. Under record: :all teardown
+  # accepts a difference instead of failing, so the tally has to force the
+  # comparison itself or it reports a differing screenshot as verified and
+  # matching.
   test "the tally runs a comparison nobody forced" do
     SnapDiff::Reporting.reset_run_totals!
     SnapDiff::Vcs.stub(:checkout_vcs, true) do
-      SnapDiff.config.stub(:fail_on_difference, false) do
+      SnapDiff.config.stub(:record, :all) do
         differing = create_snapshot_for(:c, :a)
         matching = create_snapshot_for(:a, :a)
 
         assert_matches_screenshot(differing.full_name)
         assert_matches_screenshot(matching.full_name)
-        assert_nil SnapDiff.session.verify, "fail_on_difference = false never fails the test"
+        assert_nil SnapDiff.session.verify, "record: :all never fails the test"
         SnapDiff.reset
 
         assert_equal 2, SnapDiff::Reporting.verified

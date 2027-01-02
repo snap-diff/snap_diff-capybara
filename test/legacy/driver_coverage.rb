@@ -17,7 +17,7 @@ module DriverCoverage
 
   def self.banner(available)
     unavailable = ALL_DRIVERS - available
-    msg = "[capybara-screenshot-diff] drivers detected: #{available.join(", ")}"
+    msg = "[snap_diff] drivers detected: #{available.join(", ")}"
     msg += " | unavailable: #{unavailable.join(", ")}" if unavailable.any?
     msg
   end

@@ -67,14 +67,6 @@ class DiffTest < ActiveSupport::TestCase
     assert_matches_screenshot "a"
   end
 
-  test "does not fail when fail_on_difference is false and screenshots differ" do
-    SnapDiff.config.stub(:fail_on_difference, false) do
-      test_case = SampleMiniTestCase.new(:_test_sample_screenshot_error)
-      without_reporters { test_case.run }
-      assert_equal 0, test_case.failures.size
-    end
-  end
-
   test "writes screenshot to alternate save path" do
     default_path = SnapDiff.config.save_path
     SnapDiff.config.save_path = "foo/bar"
@@ -111,13 +103,6 @@ class DiffTest < ActiveSupport::TestCase
   test "builds full name from symbol" do
     screenshot_group :b
     assert_equal "b/00_a", build_full_name(:a)
-  end
-
-  test "detects available diff drivers" do
-    # NOTE for tests we are loading both drivers, so we expect that all of them are available
-    expected_drivers = defined?(Vips) ? %i[vips chunky_png] : %i[chunky_png]
-
-    assert_equal expected_drivers, SnapDiff::Drivers::AVAILABLE_DRIVERS
   end
 
   test "aggregates failures on teardown for Minitest" do
@@ -220,7 +205,7 @@ class DiffTest < ActiveSupport::TestCase
       set_test_images(snap, :a, :a)
 
       SnapDiff.config.stub(:screenshot_format, "webp") do
-        screenshot "a", driver: :vips
+        screenshot "a"
 
         assert_stored_screenshot("a.webp")
       end

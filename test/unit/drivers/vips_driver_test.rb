@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "open3"
 require "test_helper"
 require "support/driver_contract_tests"
 
@@ -54,6 +55,17 @@ module SnapDiff
         assert_equal driver.from_file(TEST_IMAGES_DIR / "a.png").avg, second_avg
       ensure
         FileUtils.rm_f(path)
+      end
+
+      # Hidden load-order dependency: the driver referred to Region without
+      # requiring it and only worked because normal entry points happened to
+      # load it through browser_helpers first.
+      test "the driver file is self-contained: requiring it alone defines SnapDiff::Region" do
+        root = File.expand_path("../../..", __dir__)
+        script = 'require "snap_diff/drivers/vips_driver"; abort("Region is missing") unless defined?(SnapDiff::Region)'
+        out, status = Open3.capture2e(RbConfig.ruby, "-I#{root}/lib", "-e", script, chdir: root)
+
+        assert status.success?, out
       end
 
       test "#different? returns false when comparing identical images" do
@@ -194,7 +206,7 @@ module SnapDiff
 
       def make_comparison(old_img, new_img, options = {})
         destination = Pathname.new(@new_screenshot_result.path)
-        super(old_img, new_img, destination: destination, **options.merge(driver: :vips))
+        super(old_img, new_img, destination: destination, **options)
       end
 
       def sample_region

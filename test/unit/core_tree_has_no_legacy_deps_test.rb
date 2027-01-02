@@ -75,7 +75,7 @@ class CoreTreeHasNoLegacyDepsTest < ActiveSupport::TestCase
     assert_empty offenders, <<~MSG
       The canonical core still depends on the v1 compatibility trees. Repoint
       these at their snap_diff/* equivalents (`SnapDiff.config.*`,
-      `SnapDiff::Drivers.*`, `require "snap_diff/..."`) -- until they are gone,
+      the driver registry, `require "snap_diff/..."`) -- until they are gone,
       `git rm lib/capybara*` breaks the gem:
 
       #{offenders.join("\n")}
