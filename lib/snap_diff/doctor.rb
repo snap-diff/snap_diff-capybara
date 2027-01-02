@@ -164,25 +164,36 @@ module SnapDiff
 
     # The 2.1 deletion removes the driver abstraction (snap_diff/drivers.rb),
     # leaving libvips as the only backend. Require it lazily so the doctor
-    # loads on both lines and only consults the registry when it exists.
+    # loads on both lines and only consults the registry when the constant
+    # the registry reads from is actually initialized.
     def driver_abstraction?
       return @driver_abstraction unless @driver_abstraction.nil?
 
-      @driver_abstraction =
-        if defined?(SnapDiff::Drivers)
-          true
-        else
-          begin
-            require "snap_diff/drivers"
-            true
-          rescue LoadError
-            false
-          end
-        end
+      @driver_abstraction = begin
+        require_driver_abstraction
+        defined?(SnapDiff::Drivers) &&
+          SnapDiff::Drivers.const_defined?(:AVAILABLE_DRIVERS)
+      end
+    end
+
+    def require_driver_abstraction
+      require "snap_diff/drivers"
+    rescue LoadError => e
+      raise unless missing_file?(e, "snap_diff/drivers")
+    end
+
+    def missing_file?(error, feature)
+      return error.path == feature if error.respond_to?(:path) && error.path
+
+      error.message.to_s.include?(feature)
+    end
+
+    def driver_configurable?
+      @config.respond_to?(:driver)
     end
 
     def configured_driver
-      @config.respond_to?(:driver) ? @config.driver : :auto
+      driver_configurable? ? @config.driver : :auto
     end
 
     def check_vips
@@ -247,12 +258,13 @@ module SnapDiff
     end
 
     def vips_available?
-      return true if defined?(Vips)
+      return @vips_available unless @vips_available.nil?
 
-      begin
+      @vips_available = begin
         require "vips"
         true
-      rescue LoadError
+      rescue LoadError => e
+        raise unless missing_file?(e, "vips")
         false
       end
     end
@@ -317,8 +329,9 @@ module SnapDiff
 
       if save_path.strip.empty?
         state = @config.save_path.nil? ? "not set" : "empty"
+        driver_part = driver_configurable? ? "driver=#{driver.inspect}, " : ""
         return check("configuration", :fail,
-          "save_path is #{state} (driver=#{driver.inspect}, tolerance=#{raw_tolerance.inspect})",
+          "save_path is #{state} (#{driver_part}tolerance=#{raw_tolerance.inspect})",
           "Set `SnapDiff.config.save_path` to a directory, for example \"doc/screenshots\".")
       end
 
@@ -351,8 +364,12 @@ module SnapDiff
       end
 
       tolerance = raw_tolerance.nil? ? effective_tolerance : raw_tolerance
-      check("configuration", :ok,
-        "driver=#{driver.inspect}, tolerance=#{tolerance.inspect}, save_path=#{save_path.inspect}, record=#{record.inspect}")
+      summary = []
+      summary << "driver=#{driver.inspect}" if driver_configurable?
+      summary << "tolerance=#{tolerance.inspect}"
+      summary << "save_path=#{save_path.inspect}"
+      summary << "record=#{record.inspect}"
+      check("configuration", :ok, summary.join(", "))
     end
 
     def effective_backend

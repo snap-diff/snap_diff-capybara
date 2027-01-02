@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "snap_diff/doctor"
+require "delegate"
 require "fileutils"
 require "open3"
 require "tmpdir"
@@ -231,6 +232,26 @@ class DoctorTest < ActiveSupport::TestCase
     assert_includes result.summary, "tolerance=0.002"
     assert_includes result.summary, "save_path=\"doc/screenshots\""
     assert_includes result.summary, "record=:once"
+  end
+
+  test "configuration omits the driver when the config cannot report one" do
+    config = SimpleDelegator.new(SnapDiff.config)
+    config.define_singleton_method(:respond_to?) do |name, include_all = false|
+      (name.to_sym == :driver) ? false : super(name, include_all)
+    end
+
+    doctor = SnapDiff::Doctor.new(
+      config: config,
+      root: @root,
+      shell: fake_shell,
+      available_drivers: [:vips],
+      vips_version: "8.15.2"
+    )
+    result = check(doctor.run, "configuration")
+
+    assert_equal :ok, result.status
+    refute_includes result.summary, "driver="
+    assert_includes result.summary, "tolerance="
   end
 
   test "configuration fails when tolerance is outside 0..1" do
