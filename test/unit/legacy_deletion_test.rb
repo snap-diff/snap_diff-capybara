@@ -246,7 +246,7 @@ class LegacyDeletionTest < ActiveSupport::TestCase
       tree = File.realpath(dir)
 
       Dir.children(PROJECT_ROOT).each do |entry|
-        next if %w[.git tmp coverage vendor].include?(entry)
+        next if %w[.bundle .git tmp coverage vendor].include?(entry)
 
         FileUtils.cp_r(PROJECT_ROOT.join(entry).to_s, File.join(tree, entry))
       end
@@ -293,8 +293,14 @@ class LegacyDeletionTest < ActiveSupport::TestCase
     # Without them Bundler tries to resolve the copied gems.rb, and in CI the
     # git-source gems in the copied vendor tree are not valid checkouts.
     require "bundler"
+    gemfile = File.expand_path(ENV.fetch("BUNDLE_GEMFILE", "gems.rb"), PROJECT_ROOT)
+    tree_gemfile = File.join(tree, Pathname.new(gemfile).relative_path_from(PROJECT_ROOT))
+    FileUtils.mkdir_p(File.dirname(tree_gemfile))
+    FileUtils.cp(gemfile, tree_gemfile)
     lockfile = Bundler.default_lockfile
-    FileUtils.cp(lockfile, File.join(tree, "gems.locked")) if File.exist?(lockfile)
+    if File.exist?(lockfile)
+      FileUtils.cp(lockfile, File.join(File.dirname(tree_gemfile), File.basename(lockfile)))
+    end
     script = <<~RUBY
       tree = ENV.fetch("SNAP_DIFF_DELETED_TREE_DIR")
       tree_lib = File.join(tree, "lib")
@@ -313,16 +319,13 @@ class LegacyDeletionTest < ActiveSupport::TestCase
     RUBY
 
     env = {
-      "BUNDLE_GEMFILE" => File.join(tree, "gems.rb"),
+      "BUNDLE_GEMFILE" => tree_gemfile,
       "SNAP_DIFF_DELETED_TREE" => "1",
       "SNAP_DIFF_DELETED_TREE_DIR" => tree,
       "COVERAGE" => nil
     }
-    if Bundler.settings[:path]
-      bundle_path = Bundler.bundle_path.to_s
-      ruby_scope = File.join("ruby", Gem.ruby_api_version)
-      bundle_path = bundle_path.delete_suffix("/#{ruby_scope}") if bundle_path.end_with?("/#{ruby_scope}")
-      env["BUNDLE_PATH"] = bundle_path
+    if (path = Bundler.settings.path) && !path.use_system_gems?
+      env["BUNDLE_PATH"] = File.expand_path(path.base_path, Bundler.root)
     end
     stdin, output, wait_thr = Open3.popen2e(
       env, RbConfig.ruby, "-e", script, chdir: tree, pgroup: true
