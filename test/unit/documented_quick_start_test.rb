@@ -110,8 +110,9 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
         "snap_diff/does_not_exist"
     MD
 
-    assert_equal ["snap_diff/integrations/does_not_exist"], missing_requires(split_path)
+    assert_equal ["snap_diff/integrations/\ndoes_not_exist"], missing_requires(split_path)
     assert_equal ["snap_diff/does_not_exist"], missing_requires(split_keyword)
+    assert_equal ["snap_diff/integrations/mini test"], missing_requires(%(require "snap_diff/integrations/mini test"\n))
   end
 
   test "the documented-require scan finds nested guides under docs/" do
@@ -427,7 +428,7 @@ class DocumentedQuickStartTest < ActiveSupport::TestCase
     matches = []
     text.to_enum(:scan, REQUIRE_CALL_PATTERN).each do
       match = Regexp.last_match
-      path = match[1].scan(STRING_LITERAL_PATTERN).map { |double, single| double || single }.join.gsub(/\s+/, "")
+      path = match[1].scan(STRING_LITERAL_PATTERN).map { |double, single| double || single }.join
       next unless path == "snap_diff" || path.start_with?("snap_diff/")
 
       start_line = text[0...match.begin(0)].count("\n") + 1
