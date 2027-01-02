@@ -72,7 +72,7 @@ them fails the run, same as a failing test. The percentages are posted to the jo
 HTML report is uploaded as the `coverage` artifact (even when the job fails).
 
 ```bash
-COVERAGE=1 rake test    # writes coverage/index.html
+COVERAGE=1 rake test    # or: rake coverage — writes coverage/index.html
 ```
 
 ### Docker testing
@@ -231,9 +231,11 @@ the interface every bundled driver must keep.
 1. Add the name to `SnapDiff::Config::SETTINGS` and set its default in `#initialize` in
    `lib/snap_diff/config.rb` — stored defaults are evaluated once at require time, never lazily
    (`test/unit/config_default_timing_test.rb` pins this)
-2. If the option was also a v1 accessor, map it in `SnapDiff::LegacyShims::CONFIG_MAPPING` in
-   `lib/snap_diff/legacy_shims.rb`; `test/legacy/legacy_config_accessors_test.rb` asserts the
-   mapping covers exactly `Config::SETTINGS` (that test is deleted with the v1 trees in 2.1)
+2. Map every setting in `SnapDiff::LegacyShims::CONFIG_MAPPING` in `lib/snap_diff/legacy_shims.rb`
+   — including one with no v1 history of its own (`record` is the precedent), since the keys must
+   equal `Config::SETTINGS` exactly. Pick the legacy holder it is exposed on; the mapping
+   generates that accessor. `test/legacy/legacy_config_accessors_test.rb` pins the invariant (and
+   is deleted with the v1 trees in 2.1)
 3. Document it in [docs/configuration.md](docs/configuration.md)
 
 ## Docs That Must Stay in Sync

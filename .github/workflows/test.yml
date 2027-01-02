@@ -126,25 +126,33 @@ jobs:
       - name: Coverage summary
         if: always()
         run: |
-          if [ -f coverage/.last_run.json ]; then
-            ruby -rjson -e '
-              result = JSON.parse(File.read("coverage/.last_run.json"))["result"] || {}
-              # "line"/"branch" since SimpleCov 1.0, "covered_percent" before it.
-              line = result["line"] || result["covered_percent"]
-              branch = result["branch"] || result.dig("covered_branches", "percent_covered")
-              percent = ->(value) { value ? format("%.2f%%", value) : "n/a" }
-              puts "### Coverage"
-              puts ""
-              puts "| Line | Branch |"
-              puts "| --- | --- |"
-              puts "| #{percent.call(line)} | #{percent.call(branch)} |"
-              puts ""
-              puts "Minimums are enforced by SimpleCov in `test/test_helper.rb`."
-              puts "The HTML report is in the `coverage` artifact."
-            ' >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::warning::coverage/.last_run.json not found -- SimpleCov did not run"
+          # A failed checkout/setup leaves no ruby on PATH; warn instead of
+          # stacking a second, unrelated failure on top of the real one.
+          if ! command -v ruby >/dev/null || [ ! -f coverage/.last_run.json ]; then
+            echo "::warning::no coverage summary -- SimpleCov did not run or ruby is unavailable"
+            exit 0
           fi
+          ruby -rjson -e '
+            result = JSON.parse(File.read("coverage/.last_run.json"))["result"] || {}
+            # "line"/"branch" since SimpleCov 1.x; older versions wrote
+            # "covered_percent" and numeric covered_branches/total_branches.
+            line = result["line"] || result["covered_percent"]
+            branch = result["branch"] || case (value = result["covered_branches"])
+            when Hash then value["percent_covered"]
+            when Numeric
+              total = result["total_branches"]
+              value * 100.0 / total if total.is_a?(Numeric) && total.positive?
+            end
+            percent = ->(value) { value.is_a?(Numeric) ? format("%.2f%%", value) : "n/a" }
+            puts "### Coverage"
+            puts ""
+            puts "| Line | Branch |"
+            puts "| --- | --- |"
+            puts "| #{percent.call(line)} | #{percent.call(branch)} |"
+            puts ""
+            puts "Minimums are enforced by SimpleCov in `test/test_helper.rb`."
+            puts "The HTML report is in the `coverage` artifact."
+          ' >> "$GITHUB_STEP_SUMMARY"
 
   # Cheap compatibility cover on master: one cell on the oldest supported pair
   # (Ruby 3.2 is the gemspec floor) and two mid-span pairs, so a merge that
