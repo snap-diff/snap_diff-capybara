@@ -15,6 +15,9 @@ For migrating an existing suite, see [UPGRADING.md](UPGRADING.md).
 
 ## Quick start
 
+The browser-based examples below use Selenium; add `gem "selenium-webdriver"` to your Gemfile
+if it is not already there (Rails apps with system tests already include it).
+
 ### Minitest
 
 ```ruby
@@ -61,12 +64,24 @@ entirely — `0 runs` and no baselines, which reads exactly like a pass.
 ```ruby
 # spec/rails_helper.rb
 require "snap_diff/integrations/rspec"
+
+SnapDiff.config.window_size = [1400, 1400]   # pin browser dimensions
+
+RSpec.configure do |config|
+  config.before(:each, type: :system) do
+    driven_by :selenium, using: :headless_chrome, screen_size: [1400, 1400]
+  end
+end
 ```
 
-This registers the `match_screenshot` matcher and includes `SnapDiff::DSL` into
-`type: :feature` and `type: :system` examples automatically:
+`driven_by` selects a real browser for Rails system specs — the default `:rack_test` driver
+cannot capture screenshots. This setup also registers the `match_screenshot` matcher and
+includes `SnapDiff::DSL` into `type: :feature` and `type: :system` examples automatically:
 
 ```ruby
+# spec/system/homepage_spec.rb
+require "rails_helper"
+
 RSpec.describe "Homepage", type: :system do
   it "looks right" do
     visit "/"
@@ -74,6 +89,11 @@ RSpec.describe "Homepage", type: :system do
   end
 end
 ```
+
+Run it with `bundle exec rspec` (or `bundle exec rspec spec/system/homepage_spec.rb`).
+`SnapDiff.config.window_size` is applied before each example by the integration's
+`before` hook; for non-Rails RSpec, set it and select a browser driver
+(e.g. `Capybara.default_driver = :selenium_chrome_headless`) instead of `driven_by`.
 
 For other example types, include the DSL yourself:
 
@@ -87,13 +107,70 @@ end
 
 ```ruby
 # features/support/env.rb
+require "capybara/cucumber"
 require "snap_diff/integrations/cucumber"
+
+Capybara.app = MyRackApp                         # your Rack app; or Capybara.app_host = "http://localhost:3000"
+Capybara.default_driver = :selenium_chrome_headless
+SnapDiff.config.window_size = [1400, 1400]       # pin browser dimensions
 ```
 
-The DSL is added to the Cucumber `World`, so steps can call `screenshot` /
-`assert_matches_screenshot` directly. This file must be loaded from inside a Cucumber run — it
-calls `World`, `Before`, `After` and `AfterAll` at load time and raises `NoMethodError` if
-required outside one.
+Point Capybara at your application (`Capybara.app` for a Rack app or `Capybara.app_host` for a
+running server) and select a browser driver — `:rack_test` cannot capture screenshots.
+`:selenium_chrome_headless` needs `gem "selenium-webdriver"`. The DSL is added to the
+Cucumber `World`, so steps can call `assert_matches_screenshot` / `screenshot` directly:
+
+```ruby
+# features/step_definitions/screenshot_steps.rb
+Then("I should not see any visual difference") do
+  visit "/"
+  assert_matches_screenshot "homepage"
+end
+```
+
+Run it with `bundle exec cucumber` (or `bundle exec cucumber features/homepage.feature`).
+`features/support/env.rb` must be loaded from inside a Cucumber run — the integration calls
+`World`, `Before`, `After` and `AfterAll` at load time and raises `NoMethodError` if required
+outside one.
+
+### Non-Rails Capybara
+
+For a plain Capybara + Minitest suite with no Rails:
+
+```ruby
+# test/test_helper.rb
+require "minitest/autorun"
+require "capybara/dsl"
+require "snap_diff/integrations/minitest"
+
+Capybara.app = MyRackApp                        # or Capybara.app_host = "http://localhost:3000"
+Capybara.default_driver = :selenium_chrome_headless
+SnapDiff.config.window_size = [1400, 1400]      # pin browser dimensions
+
+class CapybaraTestCase < Minitest::Test
+  include SnapDiff::Minitest::Assertions        # also includes SnapDiff::DSL
+end
+```
+
+```ruby
+# test/homepage_test.rb
+require_relative "test_helper"
+
+class HomepageTest < CapybaraTestCase
+  def test_homepage
+    visit "/"
+    assert_matches_screenshot "homepage"
+  end
+end
+```
+
+Run it with `bundle exec ruby -Itest test/homepage_test.rb`.
+`SnapDiff::Minitest::Assertions` provides `assert_matches_screenshot`/`screenshot` and resizes
+the browser to `SnapDiff.config.window_size` in `setup`. A real browser driver is required —
+Capybara's default `:rack_test` driver has no pixels to capture, and
+`:selenium_chrome_headless` needs `gem "selenium-webdriver"`. For a static site built to a
+directory, `SnapDiff.serve("_site")` sets up Capybara for you and loads the Minitest
+integration.
 
 ### Static sites (Hugo, Jekyll, plain HTML)
 
