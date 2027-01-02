@@ -246,7 +246,7 @@ class LegacyDeletionTest < ActiveSupport::TestCase
       tree = File.realpath(dir)
 
       Dir.children(PROJECT_ROOT).each do |entry|
-        next if %w[.git tmp coverage].include?(entry)
+        next if %w[.git tmp coverage vendor].include?(entry)
 
         FileUtils.cp_r(PROJECT_ROOT.join(entry).to_s, File.join(tree, entry))
       end
@@ -289,6 +289,12 @@ class LegacyDeletionTest < ActiveSupport::TestCase
   end
 
   def run_canonical_suite(tree)
+    # Run the copied manifest under the parent bundle's lock and install path.
+    # Without them Bundler tries to resolve the copied gems.rb, and in CI the
+    # git-source gems in the copied vendor tree are not valid checkouts.
+    require "bundler"
+    lockfile = Bundler.default_lockfile
+    FileUtils.cp(lockfile, File.join(tree, "gems.locked")) if File.exist?(lockfile)
     script = <<~RUBY
       tree = ENV.fetch("SNAP_DIFF_DELETED_TREE_DIR")
       tree_lib = File.join(tree, "lib")
@@ -312,6 +318,12 @@ class LegacyDeletionTest < ActiveSupport::TestCase
       "SNAP_DIFF_DELETED_TREE_DIR" => tree,
       "COVERAGE" => nil
     }
+    if Bundler.settings[:path]
+      bundle_path = Bundler.bundle_path.to_s
+      ruby_scope = File.join("ruby", Gem.ruby_api_version)
+      bundle_path = bundle_path.delete_suffix("/#{ruby_scope}") if bundle_path.end_with?("/#{ruby_scope}")
+      env["BUNDLE_PATH"] = bundle_path
+    end
     stdin, output, wait_thr = Open3.popen2e(
       env, RbConfig.ruby, "-e", script, chdir: tree, pgroup: true
     )
