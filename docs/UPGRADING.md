@@ -115,6 +115,7 @@ emit, there is nothing to silence.
 
 | Before | After |
 |---|---|
+| `Region` (top-level) | `SnapDiff::Region` |
 | `Capybara::Screenshot::Os.name` | `SnapDiff::Os.name` |
 | `Capybara::Screenshot::Diff::ImageCompare` | `SnapDiff::Comparison` |
 | `Capybara::Screenshot::Diff::Difference` | `SnapDiff::ComparisonResult` |

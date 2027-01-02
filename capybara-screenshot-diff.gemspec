@@ -41,7 +41,9 @@ Gem::Specification.new do |spec|
 
   spec.add_development_dependency "actionpack", ">= 7.1", "< 9"
   spec.add_development_dependency "activesupport", ">= 7.1", "< 9"
-  spec.add_runtime_dependency "capybara", ">= 2", "< 4"
+  # gems.rb pins the tested floor (>= 3.26) and the code relies on Capybara 3
+  # APIs, so the older advertised floor was never exercised.
+  spec.add_runtime_dependency "capybara", ">= 3.26", "< 4"
   # 2.1 removed the driver abstraction: libvips is the only backend, so the
   # gem that binds it is a hard dependency rather than something the user is
   # told to add. Without this an install resolves fine and then dies at the

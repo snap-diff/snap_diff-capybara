@@ -107,11 +107,3 @@ module SnapDiff
     end
   end
 end
-
-# Compatibility alias -- EAGER and same-object on purpose, mirroring the
-# ADR-008 step 2 rationale: user configs construct skip_area entries with
-# top-level `Region.new(...)` and SnapDiff internals check
-# `is_a?(SnapDiff::Region)`, so both names must be the exact same class;
-# and `defined?(Region)` feature detection must be truthy as soon as this
-# file loads (a lazy const_missing shim would return nil there).
-Region = SnapDiff::Region
