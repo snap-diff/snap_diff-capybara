@@ -24,7 +24,8 @@ runs:
 
     - name: Install and cache vips
       if: ${{ inputs.cache-apt-packages == 'true' }}
-      uses: jetthoughts/cache-apt-pkgs-action@fix/upgrade-actions-cache-v5
+      # Pinned to fix/upgrade-actions-cache-v5 head (2026-04-14) instead of a mutable branch.
+      uses: jetthoughts/cache-apt-pkgs-action@deae53dec1ebb32c4ee8f4a3d68534de7391c1b9
       with:
         packages: libvips libglib2.0-0 libglib2.0-dev libwebp-dev libvips42 libpng-dev
         version: tests-v2

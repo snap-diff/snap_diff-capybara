@@ -34,7 +34,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       libpango1.0-dev \
       libpoppler-glib-dev \
       librsvg2-dev \
-      libtiff5-dev \
+      libtiff-dev \
       libvips-dev \
       libwebp-dev \
       libxml2-dev \
