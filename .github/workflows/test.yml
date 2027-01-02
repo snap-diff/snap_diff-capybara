@@ -129,9 +129,10 @@ jobs:
     needs: [ test ]
     runs-on: ubuntu-latest
     # ~1 min of setup plus one 8-min attempt (2x the 4-min allowance that
-    # 3.4 / rails72_gems.rb outgrew on master); re-measure if the suite grows
-    # into it -- a killed attempt reports `cancelled`, a dead gate.
-    timeout-minutes: 10
+    # 3.4 / rails72_gems.rb outgrew on master), with headroom so the job cap
+    # never fires before the step cap; re-measure if the suite grows into it --
+    # a killed attempt reports `cancelled`, a dead gate.
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
@@ -172,9 +173,10 @@ jobs:
     needs: [ test ]
     runs-on: ubuntu-latest
     # ~1 min of setup plus one 8-min attempt (2x the 4-min allowance that
-    # 3.4 / rails72_gems.rb outgrew on master); re-measure if the suite grows
-    # into it -- a killed attempt reports `cancelled`, a dead gate.
-    timeout-minutes: 10
+    # 3.4 / rails72_gems.rb outgrew on master), with headroom so the job cap
+    # never fires before the step cap; re-measure if the suite grows into it --
+    # a killed attempt reports `cancelled`, a dead gate.
+    timeout-minutes: 12
     continue-on-error: ${{ matrix.experimental }}
     strategy:
       matrix:
