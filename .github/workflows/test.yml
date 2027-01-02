@@ -16,19 +16,12 @@ on:
       - 'README.md'
       - 'docs/**'
       - '!bin/**'
+  # No `paths` filter on pull requests: a path-filtered trigger leaves a
+  # required `CI Gate` check pending for docs-only PRs, which blocks the merge.
+  # The `changes` job below applies the same filter inside the workflow and
+  # the expensive jobs skip when nothing relevant changed.
   pull_request:
     types: [ opened, synchronize, reopened, labeled ]
-    paths:
-      - '**.gemfile'
-      - '**.rb'
-      - '*.gemspec'
-      - 'gems.rb'
-      - '.github/workflows/**'
-      - '.github/actions/**'
-      - 'Gemfile*'
-      - 'README.md'
-      - 'docs/**'
-      - '!bin/**'
   schedule:
     # Weekly full-matrix drift check on master, quiet slot.
     - cron: '0 6 * * 1'
@@ -58,12 +51,54 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'merge_group' }}
 
 jobs:
+  # Path filter moved out of the pull_request trigger so `CI Gate` always
+  # reports: a required check whose workflow never ran stays pending forever.
+  # Prints `run` for the expensive jobs; anything but a PR (master push,
+  # merge queue, cron, dispatch) always runs, and `full-ci` forces a run.
+  changes:
+    name: Relevant paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      run: ${{ steps.filter.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+
+      - id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if grep -qw 'full-ci' <<< "$LABELS"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          relevant='(\.gemfile$|\.rb$|^[^/]*\.gemspec$|^gems\.rb$|^\.github/(workflows|actions)/'
+          relevant="$relevant|^Gemfile|^README\.md$|^docs/)"
+          changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -Ev '^bin/' || true)
+          if grep -Eq "$relevant" <<< "$changed"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # The one gate that runs on every PR and master push: the full suite on the
   # current pair (Ruby 4.0 / Rails 8.1, vips), with coverage and skipped tests
   # forced on. It also uses the uncached apt fallback of the setup action, which
   # is the direct-after-checkout path a new contributor hits.
   test:
     name: Test
+    needs: [ changes ]
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -356,7 +391,7 @@ jobs:
     # matrix changes shape. `skipped` passes -- the expensive tiers are off by
     # default.
     if: always()
-    needs: [ test, matrix-compat, matrix, matrix-jruby, matrix-capybara-driver ]
+    needs: [ changes, test, matrix-compat, matrix, matrix-jruby, matrix-capybara-driver ]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

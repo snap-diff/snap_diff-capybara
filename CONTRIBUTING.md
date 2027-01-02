@@ -98,15 +98,19 @@ bundle exec standardrb --fix
 CI is tiered to stay inside free-tier Actions minutes. Both workflows are
 **path-filtered**: `Test` runs only for changes to Ruby files, gemfiles, the
 gemspec, `gems.rb`, or the workflows/actions themselves, and `Lint` only for
-Ruby and YAML files. A push touching none of those (docs, images, fixtures)
-triggers nothing, so neither PRs nor `master` get a CI verdict for it.
+Ruby and YAML files. On `master` the filter is on the push trigger, so a push
+touching none of those triggers nothing. On pull requests the filter lives in
+the `Relevant paths` job instead: a docs-only PR still gets a `CI Gate` pass
+(a path-filtered trigger would leave the required check pending and block the
+merge), while `Test` and everything downstream skip.
 
-What runs where, when the path filters match:
+What runs where:
 
 | Trigger | Jobs |
 |---------|------|
-| Every matching PR push, `master` push and merge-queue entry | `Test` (full suite, Ruby 4.0 / Rails 8.1, vips, coverage, failure screenshots), `Test Ruby & Rails (compat)` — three cells: Ruby 3.2/7.1 (the gemspec floor), 3.4/7.2, 3.4/8.0 — and `CI Gate` |
-| Every matching PR push | `Lint` (Standard Ruby + yamllint) — `master` pushes do not re-lint |
+| Every PR push (unfiltered) | `Relevant paths` (~15 s), then `Test` and the `compat` lane only when a Ruby/gemfile/workflow path changed or `full-ci` is set, then `CI Gate` |
+| Every matching `master` push and merge-queue entry | `Test` (full suite, Ruby 4.0 / Rails 8.1, vips, coverage, failure screenshots), `Test Ruby & Rails (compat)` — three cells: Ruby 3.2/7.1 (the gemspec floor), 3.4/7.2, 3.4/8.0 — and `CI Gate` |
+| Every PR push with a YAML/Ruby change | `Lint` (Standard Ruby + yamllint) — `master` pushes do not re-lint |
 | PR carrying the **`full-ci`** label | the full `Test Ruby & Rails` matrix (13 cells, including the experimental edge cell and Ruby 3.2), `Test Drivers` (6 cells), `Test JRuby` |
 | Weekly cron and manual dispatch | the full matrix, `Test Drivers`, `Test JRuby`, and `Test Report Upload` (dispatch only) |
 
@@ -135,10 +139,11 @@ compat lane keeps three representative pairs and runs on PRs as well as
 both are not proven on every merge; that is the trade.
 
 **Branch protection:** require the single **`CI Gate`** check on `master`.
-Its name does not change when the matrix changes shape, and it passes when the
-optional tiers are skipped. If the repository enables a merge queue,
-`test.yml` also listens for `merge_group`, so the same matrix re-runs on the
-queued merge before it lands.
+Its name does not change when the matrix changes shape, it passes when the
+optional tiers are skipped, and it reports on every PR — including docs-only
+ones — because path skipping happens inside the workflow. If the repository
+enables a merge queue, `test.yml` also listens for `merge_group`, so the same
+matrix re-runs on the queued merge before it lands.
 
 Two things about reading CI results here:
 
