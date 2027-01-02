@@ -3,12 +3,12 @@
 require "system_test_case"
 
 class BrowserScreenshotTest < SystemTestCase
-  PRISTINE_INDEX_BASELINE = {}
+  PRISTINE_INDEX_BASELINE = File.binread(
+    File.expand_path("../fixtures/app/doc/screenshots/#{SnapDiff::Os.name}/#{Capybara.javascript_driver}/index.png", __dir__)
+  )
 
   setup do
-    index_baseline = SnapDiff::SnapManager.path_for("index").path
-    PRISTINE_INDEX_BASELINE[index_baseline] ||= File.binread(index_baseline)
-    File.binwrite(index_baseline, PRISTINE_INDEX_BASELINE[index_baseline])
+    File.binwrite(SnapDiff::SnapManager.path_for("index").path, PRISTINE_INDEX_BASELINE)
 
     SnapDiff.config.blur_active_element = true
     @original_tolerance = SnapDiff.config.tolerance
