@@ -50,7 +50,7 @@ class BrowserScreenshotTest < SystemTestCase
     # under a loaded CI runner, where an immediate capture can see the old frame.
     sleep 0.1
 
-    assert_matches_screenshot("index", tolerance: nil)
+    assert_matches_screenshot("index", tolerance: 0)
 
     assert_screenshot_error_for("index")
   end
