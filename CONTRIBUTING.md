@@ -22,6 +22,14 @@ bin/setup
 
 This installs gem dependencies and prepares the development environment.
 
+### Where the code lives
+
+- **`lib/snap_diff/` is the canonical implementation.** New code goes here, under the `SnapDiff::` namespace — that is the API [docs/snapdiff.md](docs/snapdiff.md) documents.
+- `lib/capybara/screenshot/diff/`, `lib/capybara_screenshot_diff/` and `lib/capybara-screenshot-diff.rb` are the **v1 compatibility trees**: thin forwarders to the canonical files. `lib/snap_diff/legacy_shims.rb`, `deprecation.rb` and `removal.rb` are the other half of that surface (the `const_missing` shims, warn-once machinery, 2.1 removal notices). Touch them only to keep the v1 contract — new behaviour never belongs there.
+- `test/legacy/` guards that v1 contract. Both it and the v1 trees are **deleted in 2.1**; the exact `git rm -r` is at the top of the `Rakefile`.
+- `test/unit/`, `test/integration/` — unit tests and the browser-driven pipeline tests.
+- [docs/architecture.md](docs/architecture.md) maps every component to its file and explains the capture → compare → report flow.
+
 ### Running tests
 
 ```bash
@@ -33,6 +41,12 @@ rake test:unit
 
 # Integration tests (require a browser)
 rake test:integration
+
+# Everything that must still pass once the v1 surface is deleted in 2.1
+rake test:canonical
+
+# With SimpleCov (what CI's Functional Test job runs)
+COVERAGE=1 rake test
 
 # Run specific test file
 ruby -Ilib:test test/unit/image_compare_test.rb
@@ -48,6 +62,17 @@ RECORD_SCREENSHOTS=1 bin/dtest
 
 # Performance benchmarks (see docs/benchmarks.md)
 rake test:benchmark
+```
+
+### Coverage
+
+CI's Functional Test job runs the suite with `COVERAGE=enabled`. SimpleCov is configured in
+`test/test_helper.rb`, which also holds the line/branch minimums the job enforces — a drop below
+them fails the run, same as a failing test. The percentages are posted to the job summary and the
+HTML report is uploaded as the `coverage` artifact (even when the job fails).
+
+```bash
+COVERAGE=1 rake test    # or: rake coverage — writes coverage/index.html
 ```
 
 ### Docker testing
@@ -188,18 +213,37 @@ Include:
 
 ## Adding a New Driver
 
-1. Create `lib/capybara/screenshot/diff/drivers/new_driver.rb` inheriting from `BaseDriver`
-2. Implement required methods: `load_images`, `from_file`, `save_image_to`, `same_pixels?`, `find_difference_region`, `crop`, `add_black_box`, `draw_rectangles`, `resize_image_to`
-3. Register in `Utils.detect_available_drivers` and `Utils.find_driver_class_for`
-4. Add driver contract tests in `test/unit/drivers/new_driver_test.rb`
-5. Add integration tests exercising the new driver
+The driver abstraction is **removed in 2.1** — libvips becomes the only backend, so new drivers
+are not being accepted (see [docs/drivers.md](docs/drivers.md)). Changes to a bundled driver go in
+`lib/snap_diff/driver.rb` (the `SnapDiff::Driver` mixin with the shared defaults) and
+`lib/snap_diff/drivers/{vips,chunky_png}_driver.rb`; `test/support/driver_contract_tests.rb` pins
+the interface every bundled driver must keep.
 
 ## Adding a New Reporter
 
-1. Create `lib/capybara_screenshot_diff/reporters/new_reporter.rb`
-2. Implement `record(assertions)` and `finalize` methods
-3. Register with `CapybaraScreenshotDiff.reporters << MyReporter.new`
+1. Create `lib/snap_diff/reporters/new_reporter.rb`
+2. Implement `record(assertions)`, `finalize` and `summary` — see [Custom reporters](docs/snapdiff.md#custom-reporters)
+3. Register with `SnapDiff::Reporting.register(MyReporter.new)` (appending to `.reporters` directly skips the lock)
 4. Add tests in `test/unit/reporters/`
+
+## Adding a New Config Option
+
+1. Add the name to `SnapDiff::Config::SETTINGS` and set its default in `#initialize` in
+   `lib/snap_diff/config.rb` — stored defaults are evaluated once at require time, never lazily
+   (`test/unit/config_default_timing_test.rb` pins this)
+2. Map every setting in `SnapDiff::LegacyShims::CONFIG_MAPPING` in `lib/snap_diff/legacy_shims.rb`
+   — including one with no v1 history of its own (`record` is the precedent), since the keys must
+   equal `Config::SETTINGS` exactly. Pick the legacy holder it is exposed on; the mapping
+   generates that accessor. `test/legacy/legacy_config_accessors_test.rb` pins the invariant (and
+   is deleted with the v1 trees in 2.1)
+3. Document it in [docs/configuration.md](docs/configuration.md)
+
+## Docs That Must Stay in Sync
+
+- [README.md](README.md) — the user-facing tour and quick start
+- [docs/snapdiff.md](docs/snapdiff.md) — the canonical API reference; what new code should be written against
+- [docs/configuration.md](docs/configuration.md) — every setting and its default
+- [docs/architecture.md](docs/architecture.md) — internals, when component boundaries move
 
 ## Releasing
 
