@@ -16,7 +16,7 @@ snap_diff doctor
 [ok] image backend: libvips 8.15.2 via ruby-vips
 [ok] git: git version 2.43.0; repository /path/to/app
 [ok] screenshot path: /path/to/app/doc/screenshots exists and is writable
-[ok] configuration: driver=:auto, tolerance=0.001, save_path="doc/screenshots", record=:once
+[ok] configuration: driver=:auto, tolerance=nil, save_path="doc/screenshots", record=:once
 [warn] baselines: no baselines under doc/screenshots yet
        fix: Record your first run, then commit the baselines: `git add doc/screenshots && git commit -m "chore: add screenshot baselines"`.
 
@@ -60,6 +60,9 @@ bundle exec snap_diff doctor --require ./test/test_helper
 | `0` | No check failed (warnings may be present) |
 | `1` | At least one blocking check failed |
 | `2` | Usage error or `--require` failed to load |
+
+`--require` load failures (missing file, syntax error, or an exception raised while loading)
+are reported concisely and exit with status `2`.
 
 The doctor is read-only: it only inspects the environment and your repository
 and never takes or compares screenshots.

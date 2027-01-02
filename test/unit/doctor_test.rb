@@ -3,6 +3,7 @@
 require "test_helper"
 require "snap_diff/doctor"
 require "fileutils"
+require "open3"
 require "tmpdir"
 
 class DoctorTest < ActiveSupport::TestCase
@@ -47,18 +48,19 @@ class DoctorTest < ActiveSupport::TestCase
         @git_present ? {stdout: "git version 2.43.0\n"} : {success: false, stderr: "git: command not found"}
       elsif command.include?("rev-parse")
         @git_repo ? {stdout: "#{@repo_root}\n"} : {success: false, stderr: "fatal: not a git repository"}
-      elsif command.include?("ls-files")
-        {stdout: @tracked.join("\n")}
+      elsif command.include?("ls-tree")
+        path = command.last.to_s
+        {stdout: @tracked.select { |file| file == path || file.start_with?("#{path}/") }.join("\n")}
       else
         {success: false, stderr: "unexpected command #{command.inspect}"}
       end
     end
   end
 
-  def build_doctor(available: [:vips], vips_version: "8.15.2", ruby_version: RUBY_VERSION, shell: fake_shell)
+  def build_doctor(available: [:vips], vips_version: "8.15.2", ruby_version: RUBY_VERSION, shell: fake_shell, root: @root)
     SnapDiff::Doctor.new(
       config: SnapDiff.config,
-      root: @root,
+      root: root,
       shell: shell,
       available_drivers: available,
       ruby_version: ruby_version,
@@ -125,6 +127,7 @@ class DoctorTest < ActiveSupport::TestCase
 
     assert_equal :warn, result.status
     assert_match(/removed in 2\.1/, result.summary)
+    assert_match(/Remove the `driver: :chunky_png` setting/, result.fix)
   end
 
   test "image backend fails when the configured driver is not loadable" do
@@ -134,6 +137,26 @@ class DoctorTest < ActiveSupport::TestCase
     assert_equal :fail, result.status
     assert_match(/configured driver :vips is not available/, result.summary)
     assert_match(/ruby-vips/, result.fix)
+  end
+
+  test "image backend accepts a custom driver registered in Drivers.registry" do
+    SnapDiff::Drivers.registry[:my_driver] = Class.new
+    SnapDiff.config.driver = :my_driver
+    result = check(build_doctor(available: [:vips]).run, "image backend")
+
+    assert_equal :ok, result.status
+    assert_match(/custom driver :my_driver is registered/, result.summary)
+  ensure
+    SnapDiff::Drivers.registry.delete(:my_driver)
+  end
+
+  test "image backend rejects a non-Symbol configured driver" do
+    SnapDiff.config.driver = "vips"
+    result = check(build_doctor(available: [:vips]).run, "image backend")
+
+    assert_equal :fail, result.status
+    assert_match(/not a valid driver/, result.summary)
+    assert_match(/expected a Symbol/, result.summary)
   end
 
   test "image backend reports the libvips version" do
@@ -221,6 +244,30 @@ class DoctorTest < ActiveSupport::TestCase
     assert_match(/mkdir -p/, result.fix)
   end
 
+  test "screenshot path fails when the directory is writable but not searchable" do
+    dir = @root.join("doc/screenshots")
+    File.chmod(0o600, dir)
+
+    result = check(build_doctor.run, "screenshot path")
+
+    assert_equal :fail, result.status
+    assert_match(/not writable or searchable/, result.summary)
+  ensure
+    File.chmod(0o755, dir) if dir&.exist?
+  end
+
+  test "screenshot path fails cleanly when save_path is nil" do
+    SnapDiff.config.save_path = nil
+
+    checks = build_doctor.run
+    result = check(checks, "screenshot path")
+
+    assert_equal :fail, result.status
+    assert_match(/save_path is not set/, result.summary)
+    assert_match(/save_path is not set/, check(checks, "configuration").summary)
+    assert_equal :warn, check(checks, "baselines").status
+  end
+
   test "configuration reports driver, tolerance, save path and record mode" do
     SnapDiff.config.tolerance = 0.002
     SnapDiff.config.record = :once
@@ -242,6 +289,31 @@ class DoctorTest < ActiveSupport::TestCase
     assert_match(/between 0\.0 and 1\.0/, result.fix)
   end
 
+  test "configuration rejects false tolerance" do
+    SnapDiff.config.tolerance = false
+    result = check(build_doctor.run, "configuration")
+
+    assert_equal :fail, result.status
+    assert_match(/tolerance false is outside/, result.summary)
+  end
+
+  test "configuration fails when a comparison option is invalid" do
+    SnapDiff.config.area_size_limit = -1
+    result = check(build_doctor.run, "configuration")
+
+    assert_equal :fail, result.status
+    assert_match(/area_size_limit must be a non-negative number/, result.summary)
+    assert_match(/SnapDiff\.config\.area_size_limit/, result.fix)
+  end
+
+  test "configuration rejects non-numeric comparison options" do
+    SnapDiff.config.color_distance_limit = "5"
+    result = check(build_doctor.run, "configuration")
+
+    assert_equal :fail, result.status
+    assert_match(/color_distance_limit must be a non-negative number/, result.summary)
+  end
+
   test "configuration fails when save_path is empty" do
     SnapDiff.config.save_path = ""
     result = check(build_doctor.run, "configuration")
@@ -250,25 +322,49 @@ class DoctorTest < ActiveSupport::TestCase
     assert_match(/save_path is empty/, result.summary)
   end
 
-  test "configuration warns when perceptual_threshold wins over color_distance_limit" do
+  test "configuration warns that libvips ignores color_distance_limit" do
+    SnapDiff.config.driver = :vips
     SnapDiff.config.perceptual_threshold = 2.0
     SnapDiff.config.color_distance_limit = 5
-    result = check(build_doctor.run, "configuration")
+    result = check(build_doctor(available: [:vips]).run, "configuration")
 
     assert_equal :warn, result.status
-    assert_match(/color_distance_limit is ignored/, result.summary)
+    assert_match(/libvips ignores color_distance_limit/, result.summary)
+    assert_match(/Remove `color_distance_limit`/, result.fix)
+  end
+
+  test "configuration warns that chunky_png ignores perceptual_threshold" do
+    SnapDiff.config.driver = :chunky_png
+    SnapDiff.config.perceptual_threshold = 2.0
+    SnapDiff.config.color_distance_limit = 5
+    result = check(build_doctor(available: [:chunky_png]).run, "configuration")
+
+    assert_equal :warn, result.status
+    assert_match(/chunky_png ignores perceptual_threshold/, result.summary)
+    assert_match(/Remove `perceptual_threshold`/, result.fix)
   end
 
   test "baselines are ok when committed files exist under the screenshot path" do
     @tracked = ["doc/screenshots/homepage.png", "doc/screenshots/about.png"]
+    shell = fake_shell
+    result = check(build_doctor(shell: shell).run, "baselines")
+
+    assert_equal :ok, result.status
+    assert_match(/2 committed baseline file/, result.summary)
+    assert_includes shell.commands,
+      ["git", "-C", @repo_root.to_s, "ls-tree", "-r", "--name-only", "HEAD", "--", "doc/screenshots"]
+  end
+
+  test "baselines count committed screenshots whose names end in artifact suffixes" do
+    @tracked = ["doc/screenshots/homepage.base.png", "doc/screenshots/homepage.diff.png"]
     result = check(build_doctor.run, "baselines")
 
     assert_equal :ok, result.status
     assert_match(/2 committed baseline file/, result.summary)
   end
 
-  test "baselines ignores tracked diff and base artifacts" do
-    @tracked = ["doc/screenshots/homepage.base.png", "doc/screenshots/homepage.diff.png", "doc/screenshots/homepage.attempt_00.png"]
+  test "baselines ignore local generated artifact files" do
+    @tracked = []
     @root.join("doc/screenshots/homepage.base.png").write("x")
     result = check(build_doctor.run, "baselines")
 
@@ -303,11 +399,71 @@ class DoctorTest < ActiveSupport::TestCase
     assert_match(/outside the git repository/, result.summary)
   end
 
+  test "baselines match the repository through a symlinked project root" do
+    link = @tmp.dirname.join("snap-diff-doctor-link-#{Process.pid}-#{rand(10_000)}")
+    File.symlink(@root, link)
+    SnapDiff.config.root = link
+
+    result = check(build_doctor(root: link).run, "baselines")
+
+    assert_equal :ok, result.status
+    assert_match(/1 committed baseline file/, result.summary)
+  ensure
+    File.unlink(link) if link&.symlink?
+  end
+
   test "baselines warn when git is unavailable" do
     @git_repo = false
     result = check(build_doctor.run, "baselines")
 
     assert_equal :warn, result.status
     assert_match(/cannot check baselines/, result.summary)
+  end
+
+  test "shell scrubs git repository environment overrides" do
+    captured = nil
+    status = Object.new
+    status.define_singleton_method(:success?) { true }
+
+    Open3.stub(:capture3, ->(*args, **_) {
+      captured = args
+      ["ok", "", status]
+    }) do
+      result = SnapDiff::Doctor::Shell.new.run("git", "--version")
+
+      assert result.success?
+    end
+
+    assert_equal SnapDiff::Doctor::Shell::GIT_ENV, captured.first
+  end
+
+  test "shell converts execution errors into unsuccessful results" do
+    Open3.stub(:capture3, ->(*, **) { raise Errno::EACCES, "git" }) do
+      result = SnapDiff::Doctor::Shell.new.run("git", "--version")
+
+      refute result.success?
+    end
+  end
+
+  test "diagnostics sanitize control characters in repository paths" do
+    @repo_root = "/tmp/repo\n\e[31m"
+    result = check(build_doctor.run, "git")
+
+    refute_includes result.summary, "\n"
+    refute_includes result.summary, "\e"
+    assert_includes result.summary, "\\x0A"
+    assert_includes result.summary, "\\x1B"
+  end
+
+  test "programmatic doctor usage works without requiring snap_diff first" do
+    project_root = File.expand_path("../..", __dir__)
+    out, status = Open3.capture2e(
+      RbConfig.ruby, "-Ilib", "-e",
+      'require "snap_diff/doctor"; puts SnapDiff::Doctor.new.run.map(&:name).join(",")',
+      chdir: project_root
+    )
+
+    assert_predicate status, :success?, out
+    assert_includes out, "ruby,image backend,git"
   end
 end

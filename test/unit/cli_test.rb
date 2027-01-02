@@ -10,13 +10,15 @@ class CLITest < ActiveSupport::TestCase
   class FakeDoctor
     attr_reader :ran
 
-    def initialize(checks)
+    def initialize(checks, &before_run)
       @checks = checks
+      @before_run = before_run
       @ran = false
     end
 
     def run
       @ran = true
+      @before_run&.call
       @checks
     end
   end
@@ -73,7 +75,9 @@ class CLITest < ActiveSupport::TestCase
       path = File.join(dir, "config.rb")
       marker = File.join(dir, "loaded")
       File.write(path, "File.write(#{marker.inspect}, \"loaded\")\n")
-      doctor = FakeDoctor.new([check("ruby", :ok, "ok")])
+      doctor = FakeDoctor.new([check("ruby", :ok, "ok")]) do
+        raise "required file was not loaded before checking" unless File.exist?(marker)
+      end
       status, _out, err = run_cli(["doctor", "--require", path], doctor: doctor)
 
       assert_equal 0, status
@@ -90,6 +94,30 @@ class CLITest < ActiveSupport::TestCase
     assert_match(/could not require \/nonexistent\/snap_diff_config\.rb/, err)
   end
 
+  test "doctor --require reports a syntax error with exit 2" do
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "broken.rb")
+      File.write(path, "def broken(\n")
+      status, _out, err = run_cli(["doctor", "--require", path])
+
+      assert_equal 2, status
+      assert_match(/could not require #{Regexp.escape(path)}/, err)
+      assert_match(/SyntaxError/, err)
+    end
+  end
+
+  test "doctor --require reports a runtime error with exit 2" do
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "raises.rb")
+      File.write(path, "raise \"boom\"\n")
+      status, _out, err = run_cli(["doctor", "--require", path])
+
+      assert_equal 2, status
+      assert_match(/could not require #{Regexp.escape(path)}/, err)
+      assert_match(/RuntimeError: boom/, err)
+    end
+  end
+
   test "doctor rejects unknown options" do
     status, _out, err = run_cli(["doctor", "--bogus"])
 
@@ -104,6 +132,16 @@ class CLITest < ActiveSupport::TestCase
     assert_match(/--require needs a file path/, err)
   end
 
+  test "doctor output sanitizes control characters from summaries" do
+    doctor = FakeDoctor.new([check("git", :fail, "bad repo\n[ok] fake: forged", "run \e[31mfix")])
+    status, out, _err = run_cli(["doctor"], doctor: doctor)
+
+    assert_equal 1, status
+    refute_includes out, "\n[ok] fake: forged"
+    assert_includes out, "\\x0A"
+    assert_includes out, "\\x1B"
+  end
+
   test "help prints usage and exits 0" do
     status, out, err = run_cli(["help"])
 
@@ -113,10 +151,10 @@ class CLITest < ActiveSupport::TestCase
     assert_includes out, "-r, --require PATH"
   end
 
-  test "no command prints usage and exits 1" do
+  test "no command prints usage and exits 2" do
     status, out, err = run_cli([])
 
-    assert_equal 1, status
+    assert_equal 2, status
     assert_empty out
     assert_includes err, "Usage: snap_diff doctor"
   end

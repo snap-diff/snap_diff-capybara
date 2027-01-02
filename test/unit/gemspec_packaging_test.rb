@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "snap_diff/doctor"
 
 # The gemspec's `spec.files` allow-list is the one part of the release that no
 # other test looks at, and it has shipped broken twice: a missing
@@ -45,6 +46,10 @@ class GemspecPackagingTest < ActiveSupport::TestCase
     assert_equal ["snap_diff"], spec.executables
     assert_equal "exe", spec.bindir
     assert File.executable?(File.expand_path("../../exe/snap_diff", __dir__))
+  end
+
+  test "doctor Ruby requirement matches the gemspec" do
+    assert_equal spec.required_ruby_version, Gem::Requirement.new(">= #{SnapDiff::Doctor::REQUIRED_RUBY}")
   end
 
   # Every driver is an optional require. Adding a runtime dependency here is a

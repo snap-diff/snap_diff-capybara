@@ -32,7 +32,7 @@ module SnapDiff
         0
       when nil
         err.puts USAGE
-        1
+        2
       else
         err.puts "snap_diff: unknown command #{command.inspect}"
         err.puts
@@ -65,8 +65,8 @@ module SnapDiff
 
       requires.each do |path|
         require File.expand_path(path)
-      rescue LoadError => e
-        err.puts "snap_diff doctor: could not require #{path} (#{e.message})"
+      rescue StandardError, ScriptError => e
+        err.puts "snap_diff doctor: could not require #{path} (#{e.class}: #{e.message})"
         return 2
       end
 
@@ -79,8 +79,8 @@ module SnapDiff
       out.puts "snap_diff doctor"
       out.puts
       checks.each do |check|
-        out.puts "[#{check.status}] #{check.name}: #{check.summary}"
-        out.puts "       fix: #{check.fix}" if check.fix
+        out.puts "[#{check.status}] #{check.name}: #{Doctor.sanitize(check.summary)}"
+        out.puts "       fix: #{Doctor.sanitize(check.fix)}" if check.fix
       end
 
       failed = checks.count(&:fail?)
